@@ -1,0 +1,62 @@
+{
+  "fixtures": [
+    {
+      "component_id": "compute",
+      "manufacturer": "STMicroelectronics",
+      "identity_mode": "EXACT_MPN",
+      "identifier": "STM32G0B1CBT6",
+      "official_source": "https://www.st.com/en/microcontrollers-microprocessors/stm32g0b1cb.html",
+      "facts": {
+        "supply_voltage_min_v": {"value": 1.7, "unit": "V"},
+        "supply_voltage_max_v": {"value": 3.6, "unit": "V"},
+        "package": {"value": "LQFP48", "unit": ""}
+      }
+    },
+    {
+      "component_id": "voltage_reset_supervisor",
+      "manufacturer": "Microchip Technology",
+      "identity_mode": "ORDERING_TABLE",
+      "family": "MCP130",
+      "identifier": "MCP130T-315I/TT",
+      "official_source": "https://ww1.microchip.com/downloads/en/DeviceDoc/11184d.pdf",
+      "facts": {
+        "supply_voltage_min_v": {"value": 1.0, "unit": "V"},
+        "supply_voltage_max_v": {"value": 5.5, "unit": "V"},
+        "package": {"value": "SOT-23", "unit": ""}
+      }
+    },
+    {
+      "component_id": "motor_bank",
+      "manufacturer": "T-MOTOR",
+      "identity_mode": "FAMILY_VARIANT",
+      "family": "V2207 V2",
+      "variant_attributes": {"kv": 2550},
+      "identifier": "V2207 V2 2550KV",
+      "official_source": "https://www.t-hobby.com/products/fpv-brushless-motor-v2207-v2",
+      "facts": {
+        "motor_kv": {"value": 2550, "unit": "KV"},
+        "rated_series_cells": {"value": 4, "unit": "cells"},
+        "peak_current_a": {"value": 38.6, "unit": "A"},
+        "supply_voltage_min_v": {"value": 14.8, "unit": "V", "derivation": "official Rated Voltage(LiPo) 4S normalized at 3.7 V nominal/cell"},
+        "supply_voltage_max_v": {"value": 14.8, "unit": "V", "derivation": "official Rated Voltage(LiPo) 4S normalized at 3.7 V nominal/cell"}
+      }
+    },
+    {
+      "component_id": "esc",
+      "manufacturer": "Hobbywing",
+      "identity_mode": "MANUFACTURER_PRODUCT_NUMBER",
+      "identifier": "30902063",
+      "official_source": "https://www.hobbywing.com/en/Search?keys=XRotor",
+      "facts": {
+        "rated_series_cells": {"value": "3-6", "unit": "cells"},
+        "continuous_current_a": {"value": 60.0, "unit": "A"},
+        "channel_count": {"value": 4, "unit": "channels"},
+        "protocol_compatibility": {"value": "dshot", "unit": ""},
+        "firmware_compatibility": {"value": "blheli", "unit": ""},
+        "supply_voltage_min_v": {"value": 11.1, "unit": "V", "derivation": "official 3-6S LiPo range normalized at 3.7 V nominal/cell"},
+        "supply_voltage_max_v": {"value": 22.2, "unit": "V", "derivation": "official 3-6S LiPo range normalized at 3.7 V nominal/cell"}
+      },
+      "expected_unknown": ["logic_voltage_min_v", "logic_voltage_max_v"]
+    }
+  ]
+}

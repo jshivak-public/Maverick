@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import time
+import types
+
+import pytest
+
+from electrical_design.evidence_adapter import ExistingEvidenceProvider
+from electrical_design.implementation_proof import _has_ratings
+from electrical_design.part_resolution import _looks_like_synthetic_model_identity
+from product_identity import match_manufacturer_document
+
+
+def _manufacturer_record(evidence_id: str, source_url: str) -> dict:
+    return {
+        "evidence_id": evidence_id,
+        "authority": "manufacturer",
+        "source_type": "manufacturer_datasheet_mirror",
+        "source_url": source_url,
+        "content_hash": f"hash-{evidence_id}",
+        "identity_binding": "exact_product",
+        "document_authorship_verified": True,
+    }
+
+
+def test_battery_ratings_count_for_implementation_verified_ratings() -> None:
+    record = {
+        "evidence": {
+            "battery_ratings": [{
+                "capacity_mah": 80.0,
+                "chemistry": "LiPo",
+                "source": "Battery type: 80mAh LiPo",
+            }]
+        }
+    }
+    assert _has_ratings(record) is True
+
+
+def test_unanchored_compact_brand_spec_battery_code_is_not_exact_identity() -> None:
+    assert _looks_like_synthetic_model_identity({
+        "source_kind": "model",
+        "manufacturer": "CNHL",
+        "product_code": "CNHL4S1500100C",
+        "exact_part": "CNHL4S1500100C",
+    }) is True
+
+
+def test_externally_anchored_same_compact_battery_code_remains_eligible() -> None:
+    assert _looks_like_synthetic_model_identity({
+        "source_kind": "manufacturer",
+        "manufacturer": "CNHL",
+        "product_code": "CNHL4S1500100C",
+        "exact_part": "CNHL4S1500100C",
+        "manufacturer_product_url": "https://chinahobbyline.com/products/example",
+        "manufacturer_domain_trusted": True,
+    }) is False
+
+
+def test_littelfuse_218_mxp_bulk_suffix_binds_documented_electrical_base() -> None:
+    result = match_manufacturer_document(
+        {
+            "manufacturer": "Littelfuse",
+            "mpn": "0218.250MXP",
+            "orderable_variant": "0218.250MXP",
+        },
+        documentation={"manufacturer": "Littelfuse", "product_family": "218"},
+        pages=[{"page": 1, "text": "218 Series 5x20 mm Time-Lag Fuse\n0218.250 250 mA 250 V"}],
+    )
+    assert result["accepted"] is True
+    assert result["match_strength"] == "orderable_packaging_suffix"
+    assert result["packaging_base_identity"] == "0218.250"
+
+
+def test_mic6315_tape_reel_binds_base_when_pdf_splits_code_after_hyphen() -> None:
+    result = match_manufacturer_document(
+        {
+            "manufacturer": "Microchip Technology",
+            "mpn": "MIC6315-31D2UY-TR",
+            "orderable_variant": "MIC6315-31D2UY-TR",
+        },
+        documentation={"manufacturer": "Microchip Technology", "product_family": "MIC6315"},
+        pages=[{
+            "page": 8,
+            "text": "TABLE 4-1: MARKING CODES\nPart Number\nMIC6315-\n31D2UY   NF   3.08V   20 ms",
+        }],
+    )
+    assert result["accepted"] is True
+    assert result["match_strength"] == "orderable_packaging_suffix"
+    assert result["packaging_base_identity"] == "MIC6315-31D2UY"
+
+
+def test_identity_binding_failure_enters_authorized_catalog_mirror_lane(monkeypatch) -> None:
+    provider = ExistingEvidenceProvider(deadline_monotonic=time.monotonic() + 30)
+    calls: list[dict] = []
+
+    def fake_resolve(self, candidate, *, force=False, evidence_scope_override="", targeted_evidence_types=None, escalation=""):
+        calls.append({"candidate": dict(candidate), "escalation": escalation})
+        result = dict(candidate)
+        if candidate.get("proof_task_authorized_mirror_only") is True:
+            record = _manufacturer_record("diode-mirror-v28", "https://authorized.example/b5819w.pdf")
+            result["evidence_records"] = [record]
+            result["evidence"] = {"document_hash": record["content_hash"], "evidence_records": [record]}
+            return result
+        result["official_source_candidates"] = [{
+            "source_url": "https://diodes.example/product/b5819w",
+            "source_type": "html",
+            "domain_trusted": True,
+            "fetch_status": "fetched",
+            "failure": "IDENTITY_BINDING_FAILED",
+        }]
+        return result
+
+    monkeypatch.setattr(provider, "resolve_evidence", types.MethodType(fake_resolve, provider))
+    candidate = {
+        "component_id": "input_protection__diode",
+        "implementation_level": "discrete_component",
+        "manufacturer": "Example Diodes",
+        "mpn": "B5819W-7-F",
+        "exact_part": "B5819W-7-F",
+        "manufacturer_product_url": "https://diodes.example/product/b5819w",
+        "documentation": {
+            "manufacturer": "Example Diodes",
+            "mpn": "B5819W-7-F",
+            "manufacturer_product_url": "https://diodes.example/product/b5819w",
+        },
+        "official_source_candidates": [{
+            "source_url": "https://diodes.example/product/b5819w",
+            "source_type": "html",
+            "domain_trusted": True,
+            "fetch_status": "not_fetched",
+        }],
+    }
+
+    result = provider.verify_manufacturer_evidence(candidate)
+
+    assert len(calls) == 2
+    assert calls[1]["candidate"]["proof_task_authorized_mirror_only"] is True
+    assert "https://diodes.example/product/b5819w" in calls[1]["candidate"]["proof_task_excluded_source_urls"]
+    assert result["evidence_records"][0]["evidence_id"] == "diode-mirror-v28"
+
+
+def test_alternate_finished_product_lane_carries_exclusion_and_lane_marker(monkeypatch) -> None:
+    provider = ExistingEvidenceProvider(deadline_monotonic=time.monotonic() + 30)
+    calls: list[dict] = []
+
+    def fake_resolve(self, candidate, *, force=False, evidence_scope_override="", targeted_evidence_types=None, escalation=""):
+        calls.append({"candidate": dict(candidate), "escalation": escalation})
+        result = dict(candidate)
+        if candidate.get("proof_task_alternate_manufacturer_only") is True:
+            record = _manufacturer_record("motor-alt-v28", "https://www.t-hobby.com/products/v2207")
+            result["evidence_records"] = [record]
+            result["evidence"] = {"document_hash": record["content_hash"], "evidence_records": [record]}
+            return result
+        result["official_source_candidates"] = [{
+            "source_url": "https://tmotor.com/old-v2207",
+            "source_type": "html",
+            "domain_trusted": True,
+            "fetch_status": "fetch_failed",
+            "failure": "FETCH_NOT_FOUND",
+        }]
+        return result
+
+    monkeypatch.setattr(provider, "resolve_evidence", types.MethodType(fake_resolve, provider))
+    result = provider.verify_manufacturer_evidence({
+        "component_id": "motor_bank",
+        "implementation_level": "external_device",
+        "manufacturer": "T-MOTOR",
+        "mpn": "V2207V2-1750KV",
+        "exact_part": "V2207V2-1750KV",
+        "manufacturer_product_url": "https://tmotor.com/old-v2207",
+        "documentation": {
+            "manufacturer": "T-MOTOR",
+            "mpn": "V2207V2-1750KV",
+            "manufacturer_product_url": "https://tmotor.com/old-v2207",
+        },
+        "official_source_candidates": [{
+            "source_url": "https://tmotor.com/old-v2207",
+            "source_type": "html",
+            "domain_trusted": True,
+            "fetch_status": "not_fetched",
+        }],
+    })
+
+    assert len(calls) == 2
+    assert calls[1]["escalation"] == "alternate_official_source"
+    assert calls[1]["candidate"]["proof_task_alternate_manufacturer_only"] is True
+    assert calls[1]["candidate"]["manufacturer_product_url"] == ""
+    assert "https://tmotor.com/old-v2207" in calls[1]["candidate"]["proof_task_excluded_source_urls"]
+    assert result["evidence_records"][0]["evidence_id"] == "motor-alt-v28"
+
+
+def test_recovery_only_source_slots_are_cleared_after_cache_rehydration(monkeypatch, tmp_path) -> None:
+    from test_schematic_evidence_implementation_aware import _load_schematic_evidence_module
+    schematic_evidence = _load_schematic_evidence_module()
+    schematic_evidence.RESULT_CACHE = tmp_path / "results"
+    schematic_evidence.DOCUMENT_CACHE = tmp_path / "documents"
+    schematic_evidence.FACT_CACHE = tmp_path / "facts"
+    for cache_dir in (schematic_evidence.RESULT_CACHE, schematic_evidence.DOCUMENT_CACHE, schematic_evidence.FACT_CACHE):
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+    # The production regression is that source-cache rehydration repopulates the
+    # failed manufacturer URL after the adapter explicitly cleared it. Exercise
+    # the local recovery-lane decontamination through a minimal resolve call.
+    class FakeSourceCache:
+        def apply_to_candidate(self, candidate):
+            result = dict(candidate)
+            result["official_source_candidates"] = [{
+                "source_url": "https://manufacturer.invalid/failed.pdf",
+                "source_type": "pdf",
+                "domain_trusted": True,
+                "fetch_status": "fetch_failed",
+                "failure": "FETCH_TIMEOUT",
+            }]
+            result["documentation"] = {
+                **dict(candidate.get("documentation") or {}),
+                "datasheet_url": "https://manufacturer.invalid/failed.pdf",
+            }
+            return result
+
+        def remember(self, *args, **kwargs):
+            return None
+
+    monkeypatch.setattr(schematic_evidence, "get_official_source_candidate_cache", lambda: FakeSourceCache())
+    monkeypatch.setattr(schematic_evidence, "_allow_distributor_evidence_lookup", lambda material: False)
+    monkeypatch.setattr(schematic_evidence, "_manufacturer_documentation_lookup", lambda *args, **kwargs: None)
+
+    result = schematic_evidence._resolve_single_material(
+        {
+            "id": "mirror-lane-v28",
+            "exact_part": "EXAMPLE-V28",
+            "mpn": "EXAMPLE-V28",
+            "manufacturer": "Example",
+            "implementation_level": "bare_ic",
+            "proof_task_authorized_mirror_only": True,
+            "proof_task_excluded_source_urls": ["https://manufacturer.invalid/failed.pdf"],
+            "documentation": {"manufacturer": "Example", "mpn": "EXAMPLE-V28"},
+        },
+        force_revalidation=True,
+        deadline_monotonic=time.monotonic() + 3,
+        evidence_scope="identity_document",
+    )
+
+    assert result.get("documentation", {}).get("datasheet_url", "") != "https://manufacturer.invalid/failed.pdf"

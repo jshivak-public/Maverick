@@ -1,0 +1,30 @@
+{
+  "name": "maverick-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node scripts/run-frontend-tests.mjs",
+    "test:focused": "node --test src/architectureUtils.test.mjs src/architectureLayout.test.mjs",
+    "test:watch": "node --watch --test src/architectureUtils.test.mjs src/architectureLayout.test.mjs",
+    "check": "npm run test && npm run build",
+    "security:check": "python scripts/security_release_check.py --strict",
+    "release:check": "npm run test && npm run build && npm run security:check",
+    "release:package": "python scripts/prepare_demo_release.py --output maverick-private-demo-release.zip"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "6.0.1",
+    "vite": "8.0.10",
+    "react": "19.2.5",
+    "react-dom": "19.2.5",
+    "lucide-react": "1.14.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {}
+}

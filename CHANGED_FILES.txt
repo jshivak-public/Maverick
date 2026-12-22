@@ -1,0 +1,9 @@
+backend/architecture/service.py
+backend/architecture/peripheral_defaults.py
+backend/architecture/interface_semantics.py
+backend/test_first_pass_zero_blocker_contract.py
+backend/test_interface_semantics.py
+README_FIX.txt
+TEST_RESULTS.txt
+CHANGED_FILES.txt
+maverick_fpv_role_gate_fix.patch

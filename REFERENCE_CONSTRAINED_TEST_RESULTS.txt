@@ -1,0 +1,53 @@
+REFERENCE-CONSTRAINED ARCHITECTURE IMPLEMENTATION - TEST RESULTS
+===============================================================
+
+Python syntax compilation
+-------------------------
+PASS
+
+Focused backend regression suite
+--------------------------------
+Command:
+PYTHONPATH=backend pytest -q \
+  backend/test_reference_retrieval.py \
+  backend/test_first_pass_engineering_defaults_regression.py \
+  backend/test_architecture_stream_working_fallback.py \
+  backend/test_schematic_working_architecture_conversion.py \
+  backend/test_model_authored_synthesis_authority.py \
+  backend/test_architecture_generation_commit_contract.py
+
+Result:
+32 passed in 5.87s
+
+Frontend source/integration tests
+---------------------------------
+Command:
+node --test \
+  src/schematic/schematicPayload.test.mjs \
+  src/schematic/schematicAgentIntegration.test.mjs
+
+Result:
+13 passed, 0 failed
+
+Coverage added or updated
+-------------------------
+- Curated approved-only reference manifest.
+- FPV retrieval returns video, ELRS, and ESC capacitor reference contracts.
+- Irrelevant high-trust sources cannot ground an unrelated architecture.
+- Common-system generation fails before model invention when no approved
+  grounding exists and ungrounded generation is disabled.
+- Reference contracts are bound into deterministic pattern compilation.
+- Final blocker-bearing architecture responses fail closed and contain no
+  released graph.
+- Streaming fallback retains the last candidate only as diagnostics.
+- Schematic working-draft conversion requires the server-side debug switch.
+- ESC low-ESR bulk-capacitor wording creates a live, connected component.
+- Normal frontend conversion no longer requests working-architecture bypass.
+
+Environment limitations
+-----------------------
+- Flask is not installed in this execution environment, so Flask-dependent
+  endpoint suites could not be collected.
+- The extracted frontend dependencies were Windows/incomplete. A clean npm ci
+  was blocked by the available registry returning a 404 for the requested Vite
+  package, so the production Vite build was not rerun.

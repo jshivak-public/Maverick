@@ -1,0 +1,54 @@
+backend/.env
+.env
+
+# Python environments and caches
+venv/
+.venv/
+backend/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.maverick_cache/
+.coverage
+htmlcov/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+build/
+
+# Local logs and temporary artifacts
+*.log
+*.tmp
+*.temp
+npm-debug.log*
+
+# Local environment files (keep the documented template)
+.env.*
+!.env.example
+!backend/.env.example
+
+# OS/editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local backup/work directories
+.codex-backup/
+
+# Runtime-generated reports and user uploads
+backend/audit_reports/
+backend/uploads/
+uploads/
+
+# Codex/local test environments and package-manager caches
+.test-deps-codex/
+.uv-cache-codex/
+.uv-cache-codex-*/
+
+# Generated architecture benchmark output (keep benchmark source code)
+architecture_benchmark_artifacts/
+backend/architecture_benchmark/reports/
+
+.maverick_knowledge/

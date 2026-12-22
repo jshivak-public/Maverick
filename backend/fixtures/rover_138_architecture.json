@@ -1,0 +1,1898 @@
+{
+  "title": "Indoor delivery rover: 20 lb payload autonomous obstacle-avoidance platform",
+  "summary": "User requested an indoor delivery rover; implemented as a 24 V differential-drive rover with three front-facing time-of-flight obstacle sensors.",
+  "difficulty": "Intermediate beginner: mechanical assembly, crimping, and ESP32 firmware required",
+  "estimated_build_time": "24-36 hours",
+  "assumptions": [
+    "Payload is 20 lb on smooth, level indoor floors at walking speed or slower.",
+    "The rover is manually loaded and started with a panel pushbutton; no mapping, docking, elevator use, or remote dispatch is included.",
+    "A 512 Wh battery supports two hours only when average measured electrical draw remains at or below 200 W.",
+    "The selected geared motors are mounted with their output shafts directly coupled to 10-inch drive wheels.",
+    "Obstacle avoidance is reactive: stop, reverse briefly, and turn away when a front, left, or right distance threshold is crossed.",
+    "Target parts cost is approximately $850-$950 including charger and safety equipment; shipping and tools are excluded."
+  ],
+  "materials": [
+    {
+      "id": "battery_24v",
+      "name": "24 V lithium iron phosphate battery",
+      "category": "Power Source",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Power Queen 24V 20Ah LiFePO4 Battery, 512Wh, 40A BMS",
+      "why": "Provides the 24 V traction rail and stored energy for the two-hour target.",
+      "notes": "Live part. Verify physical dimensions, M8 terminal torque, and BMS continuous-current rating before purchase."
+    },
+    {
+      "id": "main_fuse",
+      "name": "40 A DC MIDI fuse and holder",
+      "category": "Protection",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Blue Sea Systems 5006100 MIDI/AMI Fuse Block with 40A MIDI Fuse",
+      "why": "Protects the battery positive lead against a downstream harness fault.",
+      "notes": "Live part. Mount within 150 mm of battery positive terminal."
+    },
+    {
+      "id": "emergency_stop",
+      "name": "latching emergency-stop switch",
+      "category": "Safety Switch",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Altech 22 mm Mushroom Head Emergency Stop Switch, 2NC, 600 V 10 A",
+      "why": "Opens the low-current enable path to a 24 V contactor rather than carrying traction current.",
+      "notes": "Live part. A contactor is required because this switch is not rated for motor current."
+    },
+    {
+      "id": "main_contactor",
+      "name": "24 V DC contactor",
+      "category": "Power Distribution",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Albright SW80-24P 24V 80A DC Contactor",
+      "why": "Disconnects the traction rail when the emergency stop is pressed.",
+      "notes": "Live part. Coil is powered through the E-stop; main contacts carry VBAT_FUSED."
+    },
+    {
+      "id": "distribution_block",
+      "name": "fused power distribution block",
+      "category": "Power Distribution",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Blue Sea Systems 5025 ST Blade Fuse Block with Negative Bus",
+      "why": "Distributes fused 24 V power to motor driver and logic buck converter.",
+      "notes": "Live part. Fit a 30 A fuse for driver branch and a 5 A fuse for buck branch."
+    },
+    {
+      "id": "buck_5v",
+      "name": "5 V 5 A buck regulator",
+      "category": "Regulator",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Pololu D24V50F5 5V 5A Step-Down Voltage Regulator",
+      "why": "Converts the 24 V distribution rail to a regulated 5 V logic rail.",
+      "notes": "Live part. Input range 5.5-38 V; use short leads and ventilated mounting."
+    },
+    {
+      "id": "esp32_controller",
+      "name": "ESP32 development controller",
+      "category": "Controller",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Espressif ESP32-DevKitC V4",
+      "why": "Runs reactive obstacle avoidance and commands both motor-driver channels.",
+      "notes": "Live part. Program through USB before final enclosure installation."
+    },
+    {
+      "id": "motor_driver",
+      "name": "dual brushed DC motor driver",
+      "category": "Driver",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Cytron MDDS30 Dual Channel 30A DC Motor Driver",
+      "why": "Provides separate reversible 24 V power stages for left and right traction motors.",
+      "notes": "Live part. Configure for PWM/DIR mode and verify its 3.3 V input-high specification in current datasheet."
+    },
+    {
+      "id": "left_motor",
+      "name": "24 V geared brushed DC motor",
+      "category": "Actuator",
+      "quantity": 2,
+      "required": true,
+      "exact_part": "Mophorn 24V 250W 180RPM Brushed DC Worm Gear Motor",
+      "why": "Supplies low-speed high-torque differential drive.",
+      "notes": "Live parts. One motor is left and one right; confirm shaft, mounting pattern, and no-load current from seller datasheet."
+    },
+    {
+      "id": "drive_wheels",
+      "name": "10 inch drive wheel pair with keyed hubs",
+      "category": "Mechanical Load",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "AlveyTech 10 Inch Pneumatic Mobility Scooter Wheel and Hub Set",
+      "why": "Converts motor shaft rotation into rover motion.",
+      "notes": "Verify hub bore/key compatibility with selected motor shaft before purchase."
+    },
+    {
+      "id": "caster_wheels",
+      "name": "locking swivel caster pair",
+      "category": "Mechanical Support",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Shepherd 3 Inch Swivel Plate Caster, 150 lb Rating",
+      "why": "Supports the non-driven end of the rover deck.",
+      "notes": "Use two casters at the opposite end from drive wheels; total rating exceeds loaded rover mass."
+    },
+    {
+      "id": "tof_sensor",
+      "name": "time-of-flight distance sensor",
+      "category": "Sensor",
+      "quantity": 3,
+      "required": true,
+      "exact_part": "Pololu VL53L1X Time-of-Flight Distance Sensor Carrier with Voltage Regulator",
+      "why": "Provides front-left, front-center, and front-right obstacle distance measurements.",
+      "notes": "Live parts. Mount facing forward at the same height; each needs its own ESP32 XSHUT pin."
+    },
+    {
+      "id": "start_button",
+      "name": "panel-mount momentary start button",
+      "category": "Human Input",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Adafruit Mini Panel Mount Momentary Push Button, Product 367",
+      "why": "Lets the operator arm a loaded rover after placing it on the floor.",
+      "notes": "Live part. ESP32 uses an internal pull-up; button closes GPIO to GND."
+    },
+    {
+      "id": "chassis",
+      "name": "aluminum rover chassis deck",
+      "category": "Mechanical Structure",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "ServoCity Actobotics 12 x 24 Inch Aluminum Channel Chassis Kit",
+      "why": "Supports payload tray, battery, electronics, motors, and casters.",
+      "notes": "Add a nonconductive electronics plate and a raised payload tray."
+    },
+    {
+      "id": "payload_tray",
+      "name": "payload tray",
+      "category": "Mechanical Structure",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Akro-Mils 30230 Plastic Shelf Bin",
+      "why": "Provides a removable container for up to 20 lb indoor deliveries.",
+      "notes": "Bolt through the chassis with large washers; keep the load centered and low."
+    },
+    {
+      "id": "wire_harness",
+      "name": "traction and signal wiring harness materials",
+      "category": "Support",
+      "quantity": "1 kit",
+      "required": true,
+      "exact_part": "BNTECHGO 10 AWG Silicone Wire, 18 AWG Silicone Wire, and 22 AWG Silicone Wire Kit",
+      "why": "Separates high-current motor wiring from low-current logic and sensor wiring.",
+      "notes": "Use 10 AWG battery/driver wiring, 18 AWG motor leads, and 22 AWG logic/sensor wiring."
+    },
+    {
+      "id": "connectors",
+      "name": "high-current connector and terminal kit",
+      "category": "Support",
+      "quantity": "1 kit",
+      "required": true,
+      "exact_part": "Anderson Powerpole PP45 Connector Kit with 10 AWG Ring Terminals",
+      "why": "Provides serviceable, polarized motor and battery harness connections.",
+      "notes": "Use correctly crimped ring terminals at battery, fuse, contactor, and driver terminals."
+    },
+    {
+      "id": "mounting_kit",
+      "name": "mounting and insulation hardware",
+      "category": "Support",
+      "quantity": "1 kit",
+      "required": true,
+      "exact_part": "M3/M4 Stainless Standoff, Screw, Nylon Washer, Heat-Shrink, and Cable-Gland Kit",
+      "why": "Secures modules and prevents chafing, shorts, and cable strain.",
+      "notes": "Use thread locker on motor and wheel fasteners; add grommets at all metal pass-throughs."
+    },
+    {
+      "id": "charger",
+      "name": "24 V LiFePO4 charger",
+      "category": "Tool",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Power Queen 29.2V 10A LiFePO4 Battery Charger",
+      "why": "Charges the selected 8-series LiFePO4 battery outside normal rover operation.",
+      "notes": "External tool only. Do not route rover operating power through the charger."
+    },
+    {
+      "id": "smoke_stopper",
+      "name": "first-power-up current limiter",
+      "category": "Safety Tool",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "ISDT XT60 Smoke Stopper",
+      "why": "Limits fault current during initial low-power commissioning.",
+      "notes": "External bring-up tool only; it is not installed in the operating rover."
+    }
+  ],
+  "components": [
+    {
+      "id": "battery",
+      "label": "24 V 20 Ah LiFePO4 battery",
+      "type": "Power Source",
+      "layer": "power",
+      "role": "24 V traction and logic energy source",
+      "part_id": "battery_24v",
+      "voltage": "VBAT 25.6 V nominal, 29.2 V maximum charging voltage",
+      "interfaces": [
+        "BAT+",
+        "BAT-"
+      ],
+      "pins": [
+        "BAT+",
+        "BAT-"
+      ],
+      "quantity": 1,
+      "description": "Battery source mounted low and centered in chassis."
+    },
+    {
+      "id": "main_fuse_block",
+      "label": "40 A main fuse",
+      "type": "Passive",
+      "layer": "power",
+      "role": "Battery positive fault protection",
+      "part_id": "main_fuse",
+      "voltage": "VBAT up to 29.2 V",
+      "interfaces": [
+        "IN",
+        "OUT"
+      ],
+      "pins": [
+        "IN",
+        "OUT"
+      ],
+      "quantity": 1,
+      "description": "Series fuse on battery positive lead."
+    },
+    {
+      "id": "emergency_stop_switch",
+      "label": "Emergency stop",
+      "type": "Passive",
+      "layer": "power",
+      "role": "Opens contactor coil circuit",
+      "part_id": "emergency_stop",
+      "voltage": "24 V coil control",
+      "interfaces": [
+        "NC1",
+        "COM1"
+      ],
+      "pins": [
+        "NC1",
+        "COM1"
+      ],
+      "quantity": 1,
+      "description": "Latching red mushroom switch controlling contactor coil."
+    },
+    {
+      "id": "main_contactor_node",
+      "label": "24 V main contactor",
+      "type": "Power Distribution",
+      "layer": "power",
+      "role": "Disconnects switched traction rail",
+      "part_id": "main_contactor",
+      "voltage": "VBAT_FUSED up to 29.2 V",
+      "interfaces": [
+        "B+",
+        "LOAD+",
+        "COIL+",
+        "COIL-"
+      ],
+      "pins": [
+        "B+",
+        "LOAD+",
+        "COIL+",
+        "COIL-"
+      ],
+      "quantity": 1,
+      "description": "80 A DC contactor switching battery positive rail."
+    },
+    {
+      "id": "power_distribution",
+      "label": "Fused 24 V distribution",
+      "type": "Power Distribution",
+      "layer": "power",
+      "role": "Fused branches and common return",
+      "part_id": "distribution_block",
+      "voltage": "24V_SW and GND_COMMON",
+      "interfaces": [
+        "SOURCE+",
+        "NEG_BUS",
+        "BRANCH_1+",
+        "BRANCH_2+"
+      ],
+      "pins": [
+        "SOURCE+",
+        "NEG_BUS",
+        "BRANCH_1+",
+        "BRANCH_2+"
+      ],
+      "quantity": 1,
+      "description": "30 A driver branch and 5 A logic branch."
+    },
+    {
+      "id": "logic_buck",
+      "label": "24 V to 5 V buck",
+      "type": "Regulator",
+      "layer": "power",
+      "role": "Logic rail conversion",
+      "part_id": "buck_5v",
+      "voltage": "Input 24V_SW; output 5V_LOGIC",
+      "interfaces": [
+        "VIN",
+        "GND_IN",
+        "VOUT",
+        "GND_OUT"
+      ],
+      "pins": [
+        "VIN",
+        "GND_IN",
+        "VOUT",
+        "GND_OUT"
+      ],
+      "quantity": 1,
+      "description": "5 V regulated supply for ESP32 controller."
+    },
+    {
+      "id": "rover_controller",
+      "label": "ESP32 rover controller",
+      "type": "Controller",
+      "layer": "compute",
+      "role": "Reactive obstacle avoidance and motor command generation",
+      "part_id": "esp32_controller",
+      "voltage": "5V_LOGIC input; 3V3_LOGIC GPIO",
+      "interfaces": [
+        "VIN",
+        "GND",
+        "3V3",
+        "GPIO25",
+        "GPIO26",
+        "GPIO27",
+        "GPIO14",
+        "GPIO21_SDA",
+        "GPIO22_SCL",
+        "GPIO32",
+        "GPIO33",
+        "GPIO34",
+        "GPIO35"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "3V3",
+        "GPIO25",
+        "GPIO26",
+        "GPIO27",
+        "GPIO14",
+        "GPIO21_SDA",
+        "GPIO22_SCL",
+        "GPIO32",
+        "GPIO33",
+        "GPIO34",
+        "GPIO35"
+      ],
+      "quantity": 1,
+      "description": "Central control node; limits motion based on obstacle ranges."
+    },
+    {
+      "id": "traction_driver",
+      "label": "Dual 30 A motor driver",
+      "type": "Driver",
+      "layer": "actuator",
+      "role": "Reversible power drive for two motors",
+      "part_id": "motor_driver",
+      "voltage": "24V_SW motor supply; 3.3 V control logic",
+      "interfaces": [
+        "VIN+",
+        "GND",
+        "PWM1",
+        "DIR1",
+        "PWM2",
+        "DIR2",
+        "M1A",
+        "M1B",
+        "M2A",
+        "M2B"
+      ],
+      "pins": [
+        "VIN+",
+        "GND",
+        "PWM1",
+        "DIR1",
+        "PWM2",
+        "DIR2",
+        "M1A",
+        "M1B",
+        "M2A",
+        "M2B"
+      ],
+      "quantity": 1,
+      "description": "Dual H-bridge configured for independent PWM/DIR channels."
+    },
+    {
+      "id": "left_drive_motor",
+      "label": "Left 24 V geared motor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Left traction actuator",
+      "part_id": "left_motor",
+      "voltage": "24 V PWM H-bridge output",
+      "interfaces": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "quantity": 1,
+      "description": "Left motor drives left wheel."
+    },
+    {
+      "id": "right_drive_motor",
+      "label": "Right 24 V geared motor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Right traction actuator",
+      "part_id": "left_motor",
+      "voltage": "24 V PWM H-bridge output",
+      "interfaces": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "quantity": 1,
+      "description": "Right motor drives right wheel."
+    },
+    {
+      "id": "left_wheel",
+      "label": "Left drive wheel",
+      "type": "Mechanical Load",
+      "layer": "mechanical",
+      "role": "Left ground contact",
+      "part_id": "drive_wheels",
+      "voltage": "None",
+      "interfaces": [
+        "HUB"
+      ],
+      "pins": [
+        "HUB"
+      ],
+      "quantity": 1,
+      "description": "Wheel mechanically coupled to left motor shaft."
+    },
+    {
+      "id": "right_wheel",
+      "label": "Right drive wheel",
+      "type": "Mechanical Load",
+      "layer": "mechanical",
+      "role": "Right ground contact",
+      "part_id": "drive_wheels",
+      "voltage": "None",
+      "interfaces": [
+        "HUB"
+      ],
+      "pins": [
+        "HUB"
+      ],
+      "quantity": 1,
+      "description": "Wheel mechanically coupled to right motor shaft."
+    },
+    {
+      "id": "front_left_tof",
+      "label": "Front-left ToF sensor",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Left-side obstacle ranging",
+      "part_id": "tof_sensor",
+      "voltage": "3V3_LOGIC",
+      "interfaces": [
+        "VIN",
+        "GND",
+        "SDA",
+        "SCL",
+        "XSHUT"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SDA",
+        "SCL",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Forward-facing left obstacle range sensor."
+    },
+    {
+      "id": "front_center_tof",
+      "label": "Front-center ToF sensor",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Forward obstacle ranging",
+      "part_id": "tof_sensor",
+      "voltage": "3V3_LOGIC",
+      "interfaces": [
+        "VIN",
+        "GND",
+        "SDA",
+        "SCL",
+        "XSHUT"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SDA",
+        "SCL",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Forward-facing central obstacle range sensor."
+    },
+    {
+      "id": "front_right_tof",
+      "label": "Front-right ToF sensor",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Right-side obstacle ranging",
+      "part_id": "tof_sensor",
+      "voltage": "3V3_LOGIC",
+      "interfaces": [
+        "VIN",
+        "GND",
+        "SDA",
+        "SCL",
+        "XSHUT"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SDA",
+        "SCL",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Forward-facing right obstacle range sensor."
+    },
+    {
+      "id": "start_button_input",
+      "label": "Start button",
+      "type": "Sensor",
+      "layer": "compute",
+      "role": "Operator arming input",
+      "part_id": "start_button",
+      "voltage": "GPIO dry contact",
+      "interfaces": [
+        "NO",
+        "COM"
+      ],
+      "pins": [
+        "NO",
+        "COM"
+      ],
+      "quantity": 1,
+      "description": "Momentary switch grounding ESP32 start input."
+    },
+    {
+      "id": "rover_chassis",
+      "label": "Aluminum rover chassis",
+      "type": "Mechanical Structure",
+      "layer": "mechanical",
+      "role": "Supports drivetrain, electronics, payload, and casters",
+      "part_id": "chassis",
+      "voltage": "None",
+      "interfaces": [
+        "MOTOR_MOUNTS",
+        "ELECTRONICS_DECK",
+        "PAYLOAD_MOUNT",
+        "CASTER_MOUNTS"
+      ],
+      "pins": [
+        "MOTOR_MOUNTS",
+        "ELECTRONICS_DECK",
+        "PAYLOAD_MOUNT",
+        "CASTER_MOUNTS"
+      ],
+      "quantity": 1,
+      "description": "Main structural deck for indoor rover."
+    },
+    {
+      "id": "delivery_tray",
+      "label": "20 lb payload tray",
+      "type": "Mechanical Structure",
+      "layer": "mechanical",
+      "role": "Carries delivery payload",
+      "part_id": "payload_tray",
+      "voltage": "None",
+      "interfaces": [
+        "CHASSIS_MOUNT",
+        "PAYLOAD_VOLUME"
+      ],
+      "pins": [
+        "CHASSIS_MOUNT",
+        "PAYLOAD_VOLUME"
+      ],
+      "quantity": 1,
+      "description": "Centered removable delivery bin."
+    }
+  ],
+  "connections": [
+    {
+      "id": "c01",
+      "from": "battery",
+      "to": "main_fuse_block",
+      "label": "VBAT",
+      "interface": "battery positive protection",
+      "wire_kind": "power",
+      "from_pin": "BAT+",
+      "to_pin": "IN",
+      "wire": "10 AWG red; net VBAT",
+      "description": "Battery positive enters the main fuse.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "40 A fuse protects the 24 V source.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c02",
+      "from": "main_fuse_block",
+      "to": "main_contactor_node",
+      "label": "VBAT_FUSED",
+      "interface": "main contact path",
+      "wire_kind": "power",
+      "from_pin": "OUT",
+      "to_pin": "B+",
+      "wire": "10 AWG red; net VBAT_FUSED",
+      "description": "Fused battery rail feeds contactor main input.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Contactor rated above expected traction current.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c03",
+      "from": "battery",
+      "to": "main_contactor_node",
+      "label": "GND_COMMON",
+      "interface": "contactor coil return",
+      "wire_kind": "power",
+      "from_pin": "BAT-",
+      "to_pin": "COIL-",
+      "wire": "22 AWG black; net GND_COMMON",
+      "description": "Battery return supplies contactor coil return.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "24 V coil needs source return.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c04",
+      "from": "main_fuse_block",
+      "to": "emergency_stop_switch",
+      "label": "24V_ESTOP_IN",
+      "interface": "contactor coil control",
+      "wire_kind": "power",
+      "from_pin": "OUT",
+      "to_pin": "COM1",
+      "wire": "22 AWG red; net 24V_ESTOP_IN",
+      "description": "Fused rail enters normally closed E-stop contact.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "E-stop controls only contactor coil current.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c05",
+      "from": "emergency_stop_switch",
+      "to": "main_contactor_node",
+      "label": "24V_COIL_ENABLE",
+      "interface": "contactor coil control",
+      "wire_kind": "power",
+      "from_pin": "NC1",
+      "to_pin": "COIL+",
+      "wire": "22 AWG red; net 24V_COIL_ENABLE",
+      "description": "Closed E-stop energizes contactor coil.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Pressing E-stop opens coil circuit and disconnects traction rail.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c06",
+      "from": "main_contactor_node",
+      "to": "power_distribution",
+      "label": "24V_SW",
+      "interface": "switched traction supply",
+      "wire_kind": "power",
+      "from_pin": "LOAD+",
+      "to_pin": "SOURCE+",
+      "wire": "10 AWG red; net 24V_SW",
+      "description": "Contactor output feeds fused distribution.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Distribution receives switched 24 V rail.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c07",
+      "from": "battery",
+      "to": "power_distribution",
+      "label": "GND_COMMON",
+      "interface": "common return",
+      "wire_kind": "power",
+      "from_pin": "BAT-",
+      "to_pin": "NEG_BUS",
+      "wire": "10 AWG black; net GND_COMMON",
+      "description": "Battery negative feeds common distribution return bus.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Shared return is required for motor driver and logic control.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c08",
+      "from": "power_distribution",
+      "to": "traction_driver",
+      "label": "24V_DRIVER",
+      "interface": "motor driver supply",
+      "wire_kind": "power",
+      "from_pin": "BRANCH_1+",
+      "to_pin": "VIN+",
+      "wire": "10 AWG red; net 24V_DRIVER",
+      "description": "30 A fused branch powers motor driver.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Driver accepts 5-35 V and branch is traction-rated.",
+      "assumptions": [
+        "Install 30 A branch fuse."
+      ],
+      "confidence": 0.85
+    },
+    {
+      "id": "c09",
+      "from": "power_distribution",
+      "to": "traction_driver",
+      "label": "GND_COMMON",
+      "interface": "motor driver return",
+      "wire_kind": "power",
+      "from_pin": "NEG_BUS",
+      "to_pin": "GND",
+      "wire": "10 AWG black; net GND_COMMON",
+      "description": "Common return for traction driver.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Completes motor driver supply and controller reference.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c10",
+      "from": "power_distribution",
+      "to": "logic_buck",
+      "label": "24V_BUCK_IN",
+      "interface": "buck input",
+      "wire_kind": "power",
+      "from_pin": "BRANCH_2+",
+      "to_pin": "VIN",
+      "wire": "18 AWG red; net 24V_BUCK_IN",
+      "description": "5 A fused branch feeds logic buck input.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "24 V is within buck input range.",
+      "assumptions": [
+        "Install 5 A branch fuse."
+      ],
+      "confidence": 0.95
+    },
+    {
+      "id": "c11",
+      "from": "power_distribution",
+      "to": "logic_buck",
+      "label": "GND_COMMON",
+      "interface": "buck input return",
+      "wire_kind": "power",
+      "from_pin": "NEG_BUS",
+      "to_pin": "GND_IN",
+      "wire": "18 AWG black; net GND_COMMON",
+      "description": "Buck converter input return.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Completes buck supply.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c12",
+      "from": "logic_buck",
+      "to": "rover_controller",
+      "label": "5V_LOGIC",
+      "interface": "controller supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT",
+      "to_pin": "VIN",
+      "wire": "22 AWG red; net 5V_LOGIC",
+      "description": "Regulated 5 V powers ESP32 board VIN.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "ESP32-DevKitC VIN accepts 5 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c13",
+      "from": "logic_buck",
+      "to": "rover_controller",
+      "label": "GND_COMMON",
+      "interface": "controller supply return",
+      "wire_kind": "power",
+      "from_pin": "GND_OUT",
+      "to_pin": "GND",
+      "wire": "22 AWG black; net GND_COMMON",
+      "description": "Logic supply return and signal reference.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Provides common ground with driver.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c14",
+      "from": "rover_controller",
+      "to": "traction_driver",
+      "label": "LEFT_PWM",
+      "interface": "left motor PWM",
+      "wire_kind": "signal",
+      "from_pin": "GPIO25",
+      "to_pin": "PWM1",
+      "wire": "22 AWG; net LEFT_PWM",
+      "description": "ESP32 PWM controls left-channel speed.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "uncertain",
+      "reason": "Confirm MDDS30 recognizes 3.3 V logic-high in selected input mode.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c15",
+      "from": "rover_controller",
+      "to": "traction_driver",
+      "label": "LEFT_DIR",
+      "interface": "left motor direction",
+      "wire_kind": "signal",
+      "from_pin": "GPIO26",
+      "to_pin": "DIR1",
+      "wire": "22 AWG; net LEFT_DIR",
+      "description": "ESP32 direction signal controls left channel.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "uncertain",
+      "reason": "Confirm MDDS30 recognizes 3.3 V logic-high in selected input mode.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c16",
+      "from": "rover_controller",
+      "to": "traction_driver",
+      "label": "RIGHT_PWM",
+      "interface": "right motor PWM",
+      "wire_kind": "signal",
+      "from_pin": "GPIO27",
+      "to_pin": "PWM2",
+      "wire": "22 AWG; net RIGHT_PWM",
+      "description": "ESP32 PWM controls right-channel speed.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "uncertain",
+      "reason": "Confirm MDDS30 recognizes 3.3 V logic-high in selected input mode.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c17",
+      "from": "rover_controller",
+      "to": "traction_driver",
+      "label": "RIGHT_DIR",
+      "interface": "right motor direction",
+      "wire_kind": "signal",
+      "from_pin": "GPIO14",
+      "to_pin": "DIR2",
+      "wire": "22 AWG; net RIGHT_DIR",
+      "description": "ESP32 direction signal controls right channel.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "uncertain",
+      "reason": "Confirm MDDS30 recognizes 3.3 V logic-high in selected input mode.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c18",
+      "from": "traction_driver",
+      "to": "left_drive_motor",
+      "label": "LEFT_MOTOR_OUT",
+      "interface": "left H-bridge output",
+      "wire_kind": "power",
+      "from_pin": "M1A,M1B",
+      "to_pin": "M+,M-",
+      "wire": "18 AWG paired; nets LEFT_M1A and LEFT_M1B",
+      "description": "Paired reversible output drives left motor.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Motor is a 24 V brushed DC load within intended driver use.",
+      "assumptions": [
+        "Limit acceleration in firmware to reduce peak current."
+      ],
+      "confidence": 0.8
+    },
+    {
+      "id": "c19",
+      "from": "traction_driver",
+      "to": "right_drive_motor",
+      "label": "RIGHT_MOTOR_OUT",
+      "interface": "right H-bridge output",
+      "wire_kind": "power",
+      "from_pin": "M2A,M2B",
+      "to_pin": "M+,M-",
+      "wire": "18 AWG paired; nets RIGHT_M2A and RIGHT_M2B",
+      "description": "Paired reversible output drives right motor.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Motor is a 24 V brushed DC load within intended driver use.",
+      "assumptions": [
+        "Limit acceleration in firmware to reduce peak current."
+      ],
+      "confidence": 0.8
+    },
+    {
+      "id": "c20",
+      "from": "rover_controller",
+      "to": "front_left_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "3V3",
+      "to_pin": "VIN",
+      "wire": "22 AWG red; net 3V3_LOGIC",
+      "description": "ESP32 3.3 V rail powers left ToF sensor.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Sensor carrier accepts 2.6-5.5 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c21",
+      "from": "rover_controller",
+      "to": "front_left_tof",
+      "label": "GND_COMMON",
+      "interface": "sensor return",
+      "wire_kind": "power",
+      "from_pin": "GND",
+      "to_pin": "GND",
+      "wire": "22 AWG black; net GND_COMMON",
+      "description": "Left sensor supply and I2C reference return.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Required sensor return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c22",
+      "from": "rover_controller",
+      "to": "front_center_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "3V3",
+      "to_pin": "VIN",
+      "wire": "22 AWG red; net 3V3_LOGIC",
+      "description": "ESP32 3.3 V rail powers center ToF sensor.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Sensor carrier accepts 2.6-5.5 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c23",
+      "from": "rover_controller",
+      "to": "front_center_tof",
+      "label": "GND_COMMON",
+      "interface": "sensor return",
+      "wire_kind": "power",
+      "from_pin": "GND",
+      "to_pin": "GND",
+      "wire": "22 AWG black; net GND_COMMON",
+      "description": "Center sensor supply and I2C reference return.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Required sensor return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c24",
+      "from": "rover_controller",
+      "to": "front_right_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "3V3",
+      "to_pin": "VIN",
+      "wire": "22 AWG red; net 3V3_LOGIC",
+      "description": "ESP32 3.3 V rail powers right ToF sensor.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Sensor carrier accepts 2.6-5.5 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c25",
+      "from": "rover_controller",
+      "to": "front_right_tof",
+      "label": "GND_COMMON",
+      "interface": "sensor return",
+      "wire_kind": "power",
+      "from_pin": "GND",
+      "to_pin": "GND",
+      "wire": "22 AWG black; net GND_COMMON",
+      "description": "Right sensor supply and I2C reference return.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Required sensor return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c26",
+      "from": "rover_controller",
+      "to": "front_left_tof",
+      "label": "I2C_SDA",
+      "interface": "I2C data",
+      "wire_kind": "data",
+      "from_pin": "GPIO21_SDA",
+      "to_pin": "SDA",
+      "wire": "22 AWG; net I2C_SDA",
+      "description": "Shared I2C data to left sensor.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "compatibility_status": "compatible",
+      "reason": "Carrier provides I2C interface at 3.3 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c27",
+      "from": "rover_controller",
+      "to": "front_center_tof",
+      "label": "I2C_SDA",
+      "interface": "I2C data",
+      "wire_kind": "data",
+      "from_pin": "GPIO21_SDA",
+      "to_pin": "SDA",
+      "wire": "22 AWG; net I2C_SDA",
+      "description": "Shared I2C data to center sensor.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "compatibility_status": "compatible",
+      "reason": "Sensors are enabled one at a time for unique addressing.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c28",
+      "from": "rover_controller",
+      "to": "front_right_tof",
+      "label": "I2C_SDA",
+      "interface": "I2C data",
+      "wire_kind": "data",
+      "from_pin": "GPIO21_SDA",
+      "to_pin": "SDA",
+      "wire": "22 AWG; net I2C_SDA",
+      "description": "Shared I2C data to right sensor.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "compatibility_status": "compatible",
+      "reason": "Sensors are enabled one at a time for unique addressing.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c29",
+      "from": "rover_controller",
+      "to": "front_left_tof",
+      "label": "I2C_SCL",
+      "interface": "I2C clock",
+      "wire_kind": "data",
+      "from_pin": "GPIO22_SCL",
+      "to_pin": "SCL",
+      "wire": "22 AWG; net I2C_SCL",
+      "description": "Shared I2C clock to left sensor.",
+      "kind": "data",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Carrier provides I2C interface at 3.3 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c30",
+      "from": "rover_controller",
+      "to": "front_center_tof",
+      "label": "I2C_SCL",
+      "interface": "I2C clock",
+      "wire_kind": "data",
+      "from_pin": "GPIO22_SCL",
+      "to_pin": "SCL",
+      "wire": "22 AWG; net I2C_SCL",
+      "description": "Shared I2C clock to center sensor.",
+      "kind": "data",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Carrier provides I2C interface at 3.3 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c31",
+      "from": "rover_controller",
+      "to": "front_right_tof",
+      "label": "I2C_SCL",
+      "interface": "I2C clock",
+      "wire_kind": "data",
+      "from_pin": "GPIO22_SCL",
+      "to_pin": "SCL",
+      "wire": "22 AWG; net I2C_SCL",
+      "description": "Shared I2C clock to right sensor.",
+      "kind": "data",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Carrier provides I2C interface at 3.3 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c32",
+      "from": "rover_controller",
+      "to": "front_left_tof",
+      "label": "XSHUT_LEFT",
+      "interface": "sensor address enable",
+      "wire_kind": "signal",
+      "from_pin": "GPIO32",
+      "to_pin": "XSHUT",
+      "wire": "22 AWG; net XSHUT_LEFT",
+      "description": "Enables left sensor during unique I2C address assignment.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "VL53L1X supports XSHUT control.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c33",
+      "from": "rover_controller",
+      "to": "front_center_tof",
+      "label": "XSHUT_CENTER",
+      "interface": "sensor address enable",
+      "wire_kind": "signal",
+      "from_pin": "GPIO33",
+      "to_pin": "XSHUT",
+      "wire": "22 AWG; net XSHUT_CENTER",
+      "description": "Enables center sensor during unique I2C address assignment.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "VL53L1X supports XSHUT control.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c34",
+      "from": "rover_controller",
+      "to": "front_right_tof",
+      "label": "XSHUT_RIGHT",
+      "interface": "sensor address enable",
+      "wire_kind": "signal",
+      "from_pin": "GPIO34",
+      "to_pin": "XSHUT",
+      "wire": "22 AWG; net XSHUT_RIGHT",
+      "description": "Enables right sensor during unique I2C address assignment.",
+      "kind": "control",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "VL53L1X supports XSHUT control.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c35",
+      "from": "start_button_input",
+      "to": "rover_controller",
+      "label": "START_GPIO",
+      "interface": "operator input",
+      "wire_kind": "signal",
+      "from_pin": "NO",
+      "to_pin": "GPIO35",
+      "wire": "22 AWG; net START_GPIO",
+      "description": "Button pulls start input low when pressed.",
+      "kind": "human_interaction",
+      "direction": "input",
+      "compatibility_status": "compatible",
+      "reason": "GPIO uses firmware-enabled internal pull-up.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c36",
+      "from": "start_button_input",
+      "to": "rover_controller",
+      "label": "GND_COMMON",
+      "interface": "button return",
+      "wire_kind": "power",
+      "from_pin": "COM",
+      "to_pin": "GND",
+      "wire": "22 AWG black; net GND_COMMON",
+      "description": "Dry button contact return to controller ground.",
+      "kind": "resource",
+      "direction": "output",
+      "compatibility_status": "compatible",
+      "reason": "Completes GPIO pull-up switch circuit.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c37",
+      "from": "left_drive_motor",
+      "to": "left_wheel",
+      "label": "LEFT_SHAFT_COUPLING",
+      "interface": "drive shaft to hub",
+      "wire_kind": "mechanical",
+      "from_pin": "SHAFT",
+      "to_pin": "HUB",
+      "wire": "Keyed hub and shaft hardware",
+      "description": "Left motor shaft mechanically turns left wheel.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "compatibility_status": "unverified",
+      "reason": "Hub bore and shaft/key dimensions must be matched.",
+      "assumptions": [],
+      "confidence": 0.55
+    },
+    {
+      "id": "c38",
+      "from": "right_drive_motor",
+      "to": "right_wheel",
+      "label": "RIGHT_SHAFT_COUPLING",
+      "interface": "drive shaft to hub",
+      "wire_kind": "mechanical",
+      "from_pin": "SHAFT",
+      "to_pin": "HUB",
+      "wire": "Keyed hub and shaft hardware",
+      "description": "Right motor shaft mechanically turns right wheel.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "compatibility_status": "unverified",
+      "reason": "Hub bore and shaft/key dimensions must be matched.",
+      "assumptions": [],
+      "confidence": 0.55
+    },
+    {
+      "id": "c39",
+      "from": "rover_chassis",
+      "to": "left_drive_motor",
+      "label": "LEFT_MOTOR_MOUNT",
+      "interface": "motor mounting",
+      "wire_kind": "mechanical",
+      "from_pin": "MOTOR_MOUNTS",
+      "to_pin": "SHAFT",
+      "wire": "M8 bolts and motor brackets",
+      "description": "Chassis supports left drive motor.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "compatibility_status": "unverified",
+      "reason": "Bracket pattern must match motor drawing.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c40",
+      "from": "rover_chassis",
+      "to": "right_drive_motor",
+      "label": "RIGHT_MOTOR_MOUNT",
+      "interface": "motor mounting",
+      "wire_kind": "mechanical",
+      "from_pin": "MOTOR_MOUNTS",
+      "to_pin": "SHAFT",
+      "wire": "M8 bolts and motor brackets",
+      "description": "Chassis supports right drive motor.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "compatibility_status": "unverified",
+      "reason": "Bracket pattern must match motor drawing.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c41",
+      "from": "rover_chassis",
+      "to": "delivery_tray",
+      "label": "PAYLOAD_TRAY_MOUNT",
+      "interface": "payload mounting",
+      "wire_kind": "mechanical",
+      "from_pin": "PAYLOAD_MOUNT",
+      "to_pin": "CHASSIS_MOUNT",
+      "wire": "M4 bolts, washers, and locknuts",
+      "description": "Tray mounts centered over chassis.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "compatibility_status": "compatible",
+      "reason": "Tray load is below intended chassis payload assumption.",
+      "assumptions": [],
+      "confidence": 0.75
+    }
+  ],
+  "system_map": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "req_payload",
+        "domain": "requirements",
+        "kind": "requirement",
+        "label": "20 lb payload",
+        "summary": "Carry a centered 20 lb delivery load on level indoor floors.",
+        "specifications": {
+          "payload_lb": 20
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "delivery_tray",
+          "rover_chassis"
+        ],
+        "related_material_ids": [
+          "payload_tray",
+          "chassis"
+        ],
+        "verification_status": "specification_only",
+        "unresolved_questions": [],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "req_runtime",
+        "domain": "requirements",
+        "kind": "requirement",
+        "label": "Two-hour runtime",
+        "summary": "Operate for two hours at average electrical draw no greater than 200 W.",
+        "specifications": {
+          "runtime_h": 2,
+          "max_average_power_w": 200
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "battery",
+          "traction_driver"
+        ],
+        "related_material_ids": [
+          "battery_24v"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Measure loaded average power."
+        ],
+        "source": "derived",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "req_avoidance",
+        "domain": "requirements",
+        "kind": "requirement",
+        "label": "Obstacle avoidance",
+        "summary": "Detect obstacles ahead and stop, reverse, and turn away.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "rover_controller",
+          "front_left_tof",
+          "front_center_tof",
+          "front_right_tof"
+        ],
+        "related_material_ids": [
+          "tof_sensor",
+          "esp32_controller"
+        ],
+        "verification_status": "specification_only",
+        "unresolved_questions": [],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "power_path",
+        "domain": "electrical",
+        "kind": "power_system",
+        "label": "24 V protected power path",
+        "summary": "Battery, fuse, E-stop contactor, distribution, and logic buck.",
+        "specifications": {
+          "traction_voltage_v": 24
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "battery",
+          "main_fuse_block",
+          "emergency_stop_switch",
+          "main_contactor_node",
+          "power_distribution",
+          "logic_buck"
+        ],
+        "related_material_ids": [
+          "battery_24v",
+          "main_fuse",
+          "emergency_stop",
+          "main_contactor",
+          "distribution_block",
+          "buck_5v"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [],
+        "source": "model",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "drive_system",
+        "domain": "electrical",
+        "kind": "traction_system",
+        "label": "Differential drive",
+        "summary": "Dual H-bridge drives two 24 V geared motors independently.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "traction_driver",
+          "left_drive_motor",
+          "right_drive_motor"
+        ],
+        "related_material_ids": [
+          "motor_driver",
+          "left_motor"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Confirm stall current and driver thermal margin."
+        ],
+        "source": "model",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "control_logic",
+        "domain": "software",
+        "kind": "firmware",
+        "label": "Reactive avoidance firmware",
+        "summary": "Reads three ranges, arms from button, and generates PWM/DIR motor commands.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "rover_controller",
+          "start_button_input"
+        ],
+        "related_material_ids": [
+          "esp32_controller",
+          "start_button"
+        ],
+        "verification_status": "specification_only",
+        "unresolved_questions": [],
+        "source": "model",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "mechanical_platform",
+        "domain": "mechanical",
+        "kind": "structure",
+        "label": "Rover platform",
+        "summary": "Chassis supports motors, wheels, casters, electronics, battery, and centered tray.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "rover_chassis",
+          "left_wheel",
+          "right_wheel",
+          "delivery_tray"
+        ],
+        "related_material_ids": [
+          "chassis",
+          "drive_wheels",
+          "caster_wheels",
+          "payload_tray"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Confirm loaded center of gravity and wheel clearance."
+        ],
+        "source": "model",
+        "optional": false,
+        "render_in_map": true
+      }
+    ],
+    "relationships": [
+      {
+        "id": "r01",
+        "from": "req_payload",
+        "to": "mechanical_platform",
+        "type": "constrains",
+        "label": "Payload capacity",
+        "rationale": "Tray and chassis must safely support a 20 lb centered load.",
+        "requirement_ids": [],
+        "confidence": 0.8,
+        "source": "model"
+      },
+      {
+        "id": "r02",
+        "from": "req_runtime",
+        "to": "power_path",
+        "type": "constrains",
+        "label": "Energy budget",
+        "rationale": "512 Wh source needs average draw at or below 200 W for two hours with margin.",
+        "requirement_ids": [],
+        "confidence": 0.8,
+        "source": "derived"
+      },
+      {
+        "id": "r03",
+        "from": "power_path",
+        "to": "drive_system",
+        "type": "powers",
+        "label": "Switched 24 V traction rail",
+        "rationale": "Contactor and fused distribution supply the motor driver.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r04",
+        "from": "req_avoidance",
+        "to": "control_logic",
+        "type": "implements",
+        "label": "Avoidance behavior",
+        "rationale": "Firmware transforms distance measurements into stop and turn commands.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r05",
+        "from": "control_logic",
+        "to": "drive_system",
+        "type": "controls",
+        "label": "PWM and direction",
+        "rationale": "ESP32 commands both H-bridge channels.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r06",
+        "from": "mechanical_platform",
+        "to": "drive_system",
+        "type": "mounts",
+        "label": "Drivetrain mounting",
+        "rationale": "Chassis locates motors and wheels for differential drive.",
+        "requirement_ids": [],
+        "confidence": 0.8,
+        "source": "model"
+      },
+      {
+        "id": "r07",
+        "from": "power_path",
+        "to": "control_logic",
+        "type": "powers",
+        "label": "5 V and 3.3 V logic",
+        "rationale": "Buck powers ESP32, which supplies the low-current sensor rail.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      }
+    ]
+  },
+  "workflow_steps": [
+    {
+      "order": 1,
+      "title": "Build the load-bearing rolling chassis",
+      "goal": "Create a stable platform before installing electrical parts.",
+      "description": "Assemble chassis, mount both motors, wheels, caster pair, and centered tray. Keep battery location low and centered.",
+      "component_ids": [
+        "rover_chassis",
+        "left_drive_motor",
+        "right_drive_motor",
+        "left_wheel",
+        "right_wheel",
+        "delivery_tray"
+      ],
+      "material_ids": [
+        "chassis",
+        "left_motor",
+        "drive_wheels",
+        "caster_wheels",
+        "payload_tray",
+        "mounting_kit"
+      ],
+      "connections_to_make": [
+        "c37",
+        "c38",
+        "c39",
+        "c40",
+        "c41"
+      ],
+      "test": "With 20 lb in the tray, push the unpowered rover. Verify it rolls freely, does not tip, and wheel fasteners remain tight."
+    },
+    {
+      "order": 2,
+      "title": "Install protected power wiring",
+      "goal": "Create safe, switched 24 V and fused logic power.",
+      "description": "Mount battery, fuse within 150 mm of BAT+, contactor, E-stop, distribution block, and buck. Crimp insulated terminals and route 10 AWG separately from signals.",
+      "component_ids": [
+        "battery",
+        "main_fuse_block",
+        "emergency_stop_switch",
+        "main_contactor_node",
+        "power_distribution",
+        "logic_buck"
+      ],
+      "material_ids": [
+        "battery_24v",
+        "main_fuse",
+        "emergency_stop",
+        "main_contactor",
+        "distribution_block",
+        "buck_5v",
+        "wire_harness",
+        "connectors",
+        "mounting_kit",
+        "smoke_stopper"
+      ],
+      "connections_to_make": [
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c07",
+        "c10",
+        "c11"
+      ],
+      "test": "With wheels lifted and smoke stopper installed for initial check, verify 5V_LOGIC is 4.9-5.1 V and E-stop removes 24V_SW."
+    },
+    {
+      "order": 3,
+      "title": "Wire controller, sensors, and start input",
+      "goal": "Establish 5 V controller power, 3.3 V sensors, and complete I2C wiring.",
+      "description": "Mount ESP32 and three sensors on an insulated plate. Wire each sensor power and ground, shared SDA/SCL, unique XSHUT pins, and start button contact.",
+      "component_ids": [
+        "logic_buck",
+        "rover_controller",
+        "front_left_tof",
+        "front_center_tof",
+        "front_right_tof",
+        "start_button_input"
+      ],
+      "material_ids": [
+        "esp32_controller",
+        "tof_sensor",
+        "start_button",
+        "wire_harness",
+        "mounting_kit"
+      ],
+      "connections_to_make": [
+        "c12",
+        "c13",
+        "c20",
+        "c21",
+        "c22",
+        "c23",
+        "c24",
+        "c25",
+        "c26",
+        "c27",
+        "c28",
+        "c29",
+        "c30",
+        "c31",
+        "c32",
+        "c33",
+        "c34",
+        "c35",
+        "c36"
+      ],
+      "test": "Upload a sensor test sketch. Confirm three unique I2C addresses and plausible distance readings at 0.2-2 m."
+    },
+    {
+      "order": 4,
+      "title": "Wire and commission traction drive",
+      "goal": "Connect motor driver without allowing unintended motion.",
+      "description": "Mount driver with ventilation. Wire its fused 24 V supply, common ground, paired motor outputs, then PWM/DIR control lines. Keep rover lifted for the first motor test.",
+      "component_ids": [
+        "power_distribution",
+        "traction_driver",
+        "rover_controller",
+        "left_drive_motor",
+        "right_drive_motor"
+      ],
+      "material_ids": [
+        "motor_driver",
+        "wire_harness",
+        "connectors",
+        "mounting_kit"
+      ],
+      "connections_to_make": [
+        "c08",
+        "c09",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19"
+      ],
+      "test": "Command each wheel at 10% PWM. Verify forward command makes both wheels move forward; swap that motor's M+ and M- pair if one is reversed."
+    },
+    {
+      "order": 5,
+      "title": "Load test avoidance and runtime",
+      "goal": "Validate safety behavior, payload movement, and energy budget.",
+      "description": "Implement a conservative speed cap, stop threshold, reverse delay, and turn selection. Test with soft obstacles first, then run a loaded route while logging battery voltage and current.",
+      "component_ids": [
+        "rover_controller",
+        "front_left_tof",
+        "front_center_tof",
+        "front_right_tof",
+        "traction_driver",
+        "battery",
+        "delivery_tray"
+      ],
+      "material_ids": [
+        "battery_24v",
+        "payload_tray",
+        "charger"
+      ],
+      "connections_to_make": [],
+      "test": "With 20 lb load, verify stopping before contact at planned speed and measure average power at or below 200 W over a representative route."
+    }
+  ],
+  "validation_requirements": [
+    {
+      "id": "v01",
+      "requirement": "Battery energy must support two hours of loaded indoor operation.",
+      "status": "needs_datasheet",
+      "reason": "512 Wh supports two hours only at average draw <=200 W; loaded current logging is still required.",
+      "related_material_ids": [
+        "battery_24v",
+        "left_motor",
+        "motor_driver"
+      ],
+      "related_component_ids": [
+        "battery",
+        "left_drive_motor",
+        "right_drive_motor",
+        "traction_driver"
+      ]
+    },
+    {
+      "id": "v02",
+      "requirement": "Traction electronics must tolerate motor startup and stall current.",
+      "status": "needs_datasheet",
+      "reason": "Verify motor stall current, driver thermal limits, 30 A branch fuse behavior, and 40 A BMS limit before loaded operation.",
+      "related_material_ids": [
+        "left_motor",
+        "motor_driver",
+        "battery_24v",
+        "distribution_block"
+      ],
+      "related_component_ids": [
+        "left_drive_motor",
+        "right_drive_motor",
+        "traction_driver",
+        "battery",
+        "power_distribution"
+      ]
+    },
+    {
+      "id": "v03",
+      "requirement": "The loaded rover must remain stable and chassis hardware must fit selected motors and wheels.",
+      "status": "missing",
+      "reason": "Motor shaft, hub, bracket dimensions, loaded center of gravity, and caster position require physical verification.",
+      "related_material_ids": [
+        "chassis",
+        "left_motor",
+        "drive_wheels",
+        "caster_wheels",
+        "payload_tray"
+      ],
+      "related_component_ids": [
+        "rover_chassis",
+        "left_drive_motor",
+        "right_drive_motor",
+        "left_wheel",
+        "right_wheel",
+        "delivery_tray"
+      ]
+    },
+    {
+      "id": "v04",
+      "requirement": "Obstacle avoidance must prevent contact at the selected speed.",
+      "status": "missing",
+      "reason": "Sensor blind spots, stopping distance, reflective surfaces, and firmware reaction time need a supervised test.",
+      "related_material_ids": [
+        "tof_sensor",
+        "esp32_controller"
+      ],
+      "related_component_ids": [
+        "rover_controller",
+        "front_left_tof",
+        "front_center_tof",
+        "front_right_tof"
+      ]
+    }
+  ],
+  "safety_notes": [
+    "A 24 V LiFePO4 battery can deliver hazardous fault current. Install the main fuse close to BAT+ and insulate every exposed terminal.",
+    "The E-stop must be reachable and must open the contactor coil so it removes motor power. Test it before every run.",
+    "Never test drive wheels on the floor until each wheel direction and E-stop have passed with the chassis lifted.",
+    "Keep fingers, clothing, and loose wire away from wheels and motor shafts. Use guards if the rover operates near bystanders.",
+    "Charge only with the specified LiFePO4 charger on a nonflammable surface and disconnect the charger before driving.",
+    "Use a low speed cap indoors. Time-of-flight sensors do not guarantee detection of glass, black fabric, low objects, drop-offs, feet, or fast cross-traffic."
+  ],
+  "next_steps": [
+    "Purchase only after checking motor-shaft-to-wheel-hub compatibility and current datasheets.",
+    "Build the chassis and protected power system before writing autonomy firmware.",
+    "Begin with supervised low-speed reactive avoidance; do not operate near stairs, crowds, or fragile equipment."
+  ]
+}

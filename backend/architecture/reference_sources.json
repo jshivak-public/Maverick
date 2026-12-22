@@ -1,0 +1,202 @@
+{
+  "schema_version": "1.0",
+  "references": [
+    {
+      "reference_id": "rp2040_hardware_design",
+      "title": "Hardware design with RP2040",
+      "publisher": "Raspberry Pi Ltd",
+      "source_type": "manufacturer_application_note",
+      "source_url": "https://datasheets.raspberrypi.com/rp2040/hardware-design-with-rp2040.pdf",
+      "domains": ["datasheets.raspberrypi.com"],
+      "license": "reference_only",
+      "approved": true,
+      "trust_score": 0.98,
+      "tags": ["microcontroller", "mcu", "rp2040", "usb", "flash", "power", "decoupling", "crystal", "pcb"],
+      "summary": "Official board-level guidance for RP2040 power, decoupling, flash, clocking, USB, reset, and PCB implementation.",
+      "requirements_supported": ["microcontroller processing", "usb device", "external flash", "board-level power integrity"],
+      "topology_patterns": [
+        {
+          "pattern_id": "rp2040_minimum_system",
+          "nodes": ["power_input", "regulation", "rp2040", "qspi_flash", "clock", "usb_connector", "programming_debug"],
+          "required_connections": ["regulated rail and return to every supply pin group", "QSPI bus to external flash", "USB D+/D- to USB interface", "SWD programming interface"],
+          "constraints": ["use the official minimum-system topology", "do not invent verified pad numbers without datasheet evidence"]
+        }
+      ],
+      "support_component_rules": ["local decoupling at every supply group", "required regulator input/output capacitors", "USB connector configuration and protection", "reset and boot-state support network"],
+      "known_limitations": ["Applicable to RP2040 board-level designs; not a generic module wiring guide."],
+      "required_corroboration": false
+    },
+    {
+      "reference_id": "espressif_esp32_hardware_guidelines",
+      "title": "ESP32 Hardware Design Guidelines",
+      "publisher": "Espressif Systems",
+      "source_type": "manufacturer_application_note",
+      "source_url": "https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32/",
+      "domains": ["docs.espressif.com"],
+      "license": "reference_only",
+      "approved": true,
+      "trust_score": 0.98,
+      "tags": ["esp32", "microcontroller", "wifi", "bluetooth", "rf", "power", "decoupling", "reset", "boot", "pcb"],
+      "summary": "Official ESP32 reference guidance for the power tree, reset/boot straps, RF, crystal, flash, decoupling, and layout-sensitive circuitry.",
+      "requirements_supported": ["wireless embedded controller", "wifi", "bluetooth", "board-level implementation"],
+      "topology_patterns": [
+        {
+          "pattern_id": "esp32_minimum_system",
+          "nodes": ["power_input", "3v3_regulator", "esp32", "programming_uart_or_usb", "rf_antenna", "boot_reset_network"],
+          "required_connections": ["3.3 V and return", "programming/debug transport", "boot and reset controls", "RF path"],
+          "constraints": ["follow module/chip-specific hardware guidance", "keep RF and high-current switching separated"]
+        }
+      ],
+      "support_component_rules": ["datasheet-specified decoupling", "enable/reset bias", "boot-strap resistors", "power-source bulk capacitance", "connector-side ESD where exposed"],
+      "known_limitations": ["The exact external circuit differs between ESP32 chips and certified modules."],
+      "required_corroboration": false
+    },
+    {
+      "reference_id": "arduino_uno_rev3_open_hardware",
+      "title": "Arduino UNO Rev3 hardware documentation",
+      "publisher": "Arduino",
+      "source_type": "certified_open_source_hardware",
+      "source_url": "https://docs.arduino.cc/hardware/uno-rev3",
+      "domains": ["docs.arduino.cc"],
+      "license": "open_hardware_files_subject_to_published_license",
+      "approved": true,
+      "trust_score": 0.90,
+      "tags": ["arduino", "atmega328p", "microcontroller", "usb", "power", "headers", "programming", "reference schematic"],
+      "summary": "Published hardware documentation and design files for a mature microcontroller development-board architecture.",
+      "requirements_supported": ["basic microcontroller controller", "USB programming", "external headers", "5 V embedded system"],
+      "topology_patterns": [
+        {
+          "pattern_id": "development_board_controller",
+          "nodes": ["power_input", "regulation", "microcontroller", "usb_programming_bridge", "reset", "clock", "io_headers"],
+          "required_connections": ["power and return", "programming transport", "reset network", "clock source", "external IO"]
+        }
+      ],
+      "support_component_rules": ["supply decoupling", "reset pull-up", "programming connector", "power-source selection protection"],
+      "known_limitations": ["UNO topology is not suitable for low-power, high-performance, RF, or compact production designs without adaptation."],
+      "required_corroboration": true
+    },
+    {
+      "reference_id": "px4_open_hardware",
+      "title": "PX4 open hardware flight-controller designs",
+      "publisher": "PX4 Autopilot",
+      "source_type": "maintained_engineering_repository",
+      "source_url": "https://github.com/PX4/Hardware",
+      "domains": ["github.com"],
+      "license": "repository_license_required",
+      "approved": true,
+      "trust_score": 0.84,
+      "tags": ["drone", "quadcopter", "flight controller", "imu", "gps", "uart", "can", "power", "esc", "safety", "open hardware"],
+      "summary": "Maintained open flight-controller hardware source useful for subsystem boundaries, sensor buses, power monitoring, IO, and safety architecture.",
+      "requirements_supported": ["multirotor flight control", "sensor fusion", "motor control interfaces", "navigation", "power monitoring"],
+      "topology_patterns": [
+        {
+          "pattern_id": "flight_controller_system",
+          "nodes": ["battery_and_power_module", "flight_controller", "imu_and_sensors", "receiver", "gps", "esc_outputs", "telemetry"],
+          "required_connections": ["protected power and common return", "receiver serial link", "navigation serial link", "motor command outputs", "power-voltage/current sensing"],
+          "constraints": ["separate noisy propulsion current from sensitive sensing", "preserve explicit power and return paths"]
+        }
+      ],
+      "support_component_rules": ["power-input protection and filtering", "local decoupling", "sensor supply filtering", "programming/debug access", "connector ESD where exposed"],
+      "known_limitations": ["PX4 designs are not analog-FPV wiring authorities and must be adapted to the selected flight-controller ecosystem."],
+      "required_corroboration": true
+    },
+    {
+      "reference_id": "expresslrs_receiver_wiring",
+      "title": "ExpressLRS receiver wiring guidance",
+      "publisher": "ExpressLRS Project",
+      "source_type": "maintained_engineering_repository",
+      "source_url": "https://www.expresslrs.org/quick-start/receivers/wiring-up/",
+      "domains": ["expresslrs.org", "www.expresslrs.org"],
+      "license": "documentation_reference_only",
+      "approved": true,
+      "trust_score": 0.82,
+      "tags": ["elrs", "expresslrs", "receiver", "crsf", "uart", "drone", "fpv", "power", "ground"],
+      "summary": "Project-maintained receiver wiring guidance covering power, common return, and crossed CRSF UART connections.",
+      "requirements_supported": ["long-range radio control", "ELRS receiver", "CRSF serial interface"],
+      "topology_patterns": [
+        {
+          "pattern_id": "elrs_crsf_link",
+          "nodes": ["flight_controller", "elrs_receiver"],
+          "required_connections": ["receiver TX to flight-controller UART RX", "flight-controller UART TX to receiver RX", "compatible regulated power", "common return"],
+          "constraints": ["do not connect the receiver UART to the analog camera", "verify the selected receiver input-voltage range"]
+        }
+      ],
+      "support_component_rules": ["local supply decoupling when required by receiver/module documentation", "antenna keep-out and strain relief"],
+      "known_limitations": ["Exact pad names and voltage ranges vary by receiver model."],
+      "required_corroboration": true
+    },
+    {
+      "reference_id": "curated_analog_fpv_video_chain",
+      "title": "Curated analog FPV camera and VTX interconnect pattern",
+      "publisher": "Maverick engineering rules",
+      "source_type": "curated_pattern",
+      "source_url": "",
+      "license": "internal_topology_pattern",
+      "approved": true,
+      "trust_score": 0.78,
+      "tags": ["analog fpv", "camera", "vtx", "cvbs", "video", "smartaudio", "tramp", "flight controller", "drone"],
+      "summary": "Normalized subsystem pattern derived from common flight-controller, camera, and VTX documentation. Exact pads and ratings remain selected-part evidence obligations.",
+      "requirements_supported": ["analog FPV video", "camera OSD path", "VTX control"],
+      "topology_patterns": [
+        {
+          "pattern_id": "analog_fpv_video_chain",
+          "nodes": ["analog_camera", "flight_controller", "analog_vtx", "antenna"],
+          "required_connections": ["camera VIDEO_OUT to flight-controller CAM_IN", "flight-controller VTX_OUT to VTX VIDEO_IN", "flight-controller UART TX to VTX SmartAudio/Tramp control when supported", "power and common return for camera and VTX", "VTX RF output to matched antenna"],
+          "forbidden_connections": ["generic full-duplex UART between analog camera and receiver", "ELRS receiver as camera serial peer"],
+          "constraints": ["model optional camera-menu control as explicitly supported simplex control", "filter video/power when required by selected modules"]
+        }
+      ],
+      "support_component_rules": ["camera/VTX power filtering where required", "local decoupling", "VTX antenna must be connected before transmit", "ground reference continuity through the video chain"],
+      "known_limitations": ["The exact camera-control method and VTX control protocol are selected-part dependent."],
+      "required_corroboration": true
+    },
+    {
+      "reference_id": "curated_high_current_esc_input",
+      "title": "Curated high-current ESC battery-input protection pattern",
+      "publisher": "Maverick engineering rules",
+      "source_type": "curated_pattern",
+      "source_url": "",
+      "license": "internal_topology_pattern",
+      "approved": true,
+      "trust_score": 0.80,
+      "tags": ["esc", "motor driver", "battery", "vbat", "bulk capacitor", "low-esr", "transient", "drone", "power"],
+      "summary": "Reusable high-current input pattern requiring explicit positive/return paths and local low-ESR bulk capacitance at the ESC or motor-driver input.",
+      "requirements_supported": ["high-current propulsion", "battery-fed motor control", "ESC input transient control"],
+      "topology_patterns": [
+        {
+          "pattern_id": "esc_input_bulk_capacitor",
+          "nodes": ["battery", "protection_or_distribution", "esc", "bulk_capacitor"],
+          "required_connections": ["battery positive to protected ESC VBAT input", "battery return to ESC return", "bulk-capacitor positive to the ESC input net", "bulk-capacitor negative to the ESC return net"],
+          "constraints": ["place the capacitor adjacent to ESC battery pads", "size capacitance and voltage rating from selected ESC guidance and full-charge battery voltage"]
+        }
+      ],
+      "support_component_rules": ["low-ESR electrolytic bulk capacitor", "local ceramic decoupling where board-level circuitry is exposed", "transient suppression when required by cable length and selected ESC guidance"],
+      "known_limitations": ["Capacitance and voltage rating are provisional until the selected ESC documentation is resolved."],
+      "required_corroboration": true
+    },
+    {
+      "reference_id": "curated_low_power_sensor_logger",
+      "title": "Curated low-power sensor logger architecture",
+      "publisher": "Maverick engineering rules",
+      "source_type": "curated_pattern",
+      "source_url": "",
+      "license": "internal_topology_pattern",
+      "approved": true,
+      "trust_score": 0.78,
+      "tags": ["environmental monitor", "sensor logger", "temperature", "humidity", "light", "display", "storage", "battery", "low power", "i2c"],
+      "summary": "Reusable low-power MCU logger pattern with duty-cycled sensing, explicit energy budget, local storage, display, battery monitoring, programming access, and validation obligations.",
+      "requirements_supported": ["periodic sensing", "local display", "long-term local storage", "multi-month battery operation"],
+      "topology_patterns": [
+        {
+          "pattern_id": "low_power_sensor_logger",
+          "nodes": ["battery", "protection", "regulator", "low_power_mcu", "sensors", "display", "storage", "battery_monitor", "programming_interface"],
+          "required_connections": ["power and return to every active device", "I2C/SPI bus with required biasing", "storage interface", "battery measurement path", "debug/programming interface"],
+          "constraints": ["derive an energy budget from the sample interval", "define sleep/wake states and data-integrity behavior"]
+        }
+      ],
+      "support_component_rules": ["I2C pull-ups sized for bus capacitance", "decoupling at every active device", "regulator stability capacitors", "reset/boot bias", "battery-divider filtering and protection"],
+      "known_limitations": ["Exact components depend on display duty cycle, enclosure, battery chemistry, and environmental range."],
+      "required_corroboration": true
+    }
+  ]
+}

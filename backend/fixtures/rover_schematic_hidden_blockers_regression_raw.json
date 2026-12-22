@@ -1,0 +1,2209 @@
+{
+  "title": "Indoor delivery rover \u2014 24 V supervised fixed-route baseline",
+  "summary": "User requested indoor delivery rover; implemented as a four-wheel skid-steer rover with STM32F405 safety authority, encoder odometry, IMU, fixed-route fiducial correction, obstacle-stop sensing, and wired emergency power removal.",
+  "difficulty": "advanced beginner with mechanical fabrication and low-voltage DC experience",
+  "estimated_build_time": "60\u2013100 hours plus route commissioning",
+  "assumptions": [
+    "Total loaded rover mass is provisionally limited to 45 kg, including the required 20 lb payload.",
+    "150 mm driven wheels and a 100 RPM nominal wheel speed provide about 0.79 m/s, below the 1.5 m/s maximum.",
+    "A 24 V 30 Ah LiFePO4 pack provides 720 Wh; the mixed-duty mission budget is provisionally limited to 270 W average including a 25% reserve.",
+    "AprilTag fiducials and a Raspberry Pi companion are selected for route correction; the STM32 remains authoritative for stopping and motor control.",
+    "Front sensing uses two forward-facing ToF sensors; one sensor is mounted on each side for clearance monitoring.",
+    "No claim of personnel-safety certification is made; testing must establish blind spots and stopping distance.",
+    "Motor torque, wheel traction, driver peak current, chassis dimensions, and final cost require verification against the selected vendor datasheets and measured loaded mass."
+  ],
+  "materials": [
+    {
+      "id": "battery",
+      "name": "24 V 30 Ah LiFePO4 battery with internal BMS",
+      "category": "Power Source",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Bioenno Power BLF-2430A",
+      "why": "Provides the required 24 V battery system and nominal 720 Wh energy.",
+      "notes": "Verify continuous-discharge rating, connector, BMS low-temperature limits, and charger compatibility before purchase."
+    },
+    {
+      "id": "main_fuse",
+      "name": "32 V DC MIDI fuse and holder, 60 A",
+      "category": "Protection",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Blue Sea Systems 5191 MIDI/AMI fuse block with Blue Sea Systems 5258 60 A fuse",
+      "why": "Protects the battery feed against harness faults.",
+      "notes": "60 A is provisional; final rating must follow measured peak drive current and wire ampacity."
+    },
+    {
+      "id": "power_distribution",
+      "name": "12-circuit fused DC distribution block",
+      "category": "Power Distribution",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Blue Sea Systems ST Blade 5025",
+      "why": "Separates protected motor, logic, and accessory branches.",
+      "notes": "Rated for 32 V DC. Populate motor and logic branch fuses only after current validation."
+    },
+    {
+      "id": "contactor",
+      "name": "24 V DC normally-open power contactor",
+      "category": "Safety",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Albright SW80P-24",
+      "why": "Emergency stop removes the motor-driver supply rail while retaining diagnostic logic power.",
+      "notes": "Verify DC current rating, coil suppression requirements, and terminal covers."
+    },
+    {
+      "id": "motor_driver",
+      "name": "Dual 32 A regenerative motor driver",
+      "category": "Driver",
+      "quantity": 2,
+      "required": true,
+      "exact_part": "Dimension Engineering Sabertooth 2x32",
+      "why": "Two boards independently drive four 24 V brushed DC motors and support serial-command timeout configuration.",
+      "notes": "Confirm controller mode, timeout behavior, regenerative braking implications, and 24 V battery/BMS compatibility."
+    },
+    {
+      "id": "gear_motor",
+      "name": "24 V metal gearmotor with quadrature encoder, 100:1",
+      "category": "Actuator",
+      "quantity": 4,
+      "required": true,
+      "exact_part": "Pololu 37D Metal Gearmotor with 64 CPR Encoder, 24 V, 100:1",
+      "why": "Provides four encoder-equipped DC gearmotors for skid-steer odometry.",
+      "notes": "Exact torque, shaft version, current, and thermal suitability must be checked against loaded-ramp calculations."
+    },
+    {
+      "id": "wheel",
+      "name": "150 mm rubber wheel compatible with 6 mm motor shaft",
+      "category": "Mechanical Load",
+      "quantity": 4,
+      "required": true,
+      "exact_part": "To be sourced after confirming selected motor shaft and hub interface",
+      "why": "Wheel diameter supports threshold traversal and keeps speed under the stated maximum.",
+      "notes": "Unverified procurement item; select non-marking indoor tread and matched hubs."
+    },
+    {
+      "id": "stm32_controller",
+      "name": "STM32F405 development board",
+      "category": "Controller",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "STMicroelectronics NUCLEO-F405RG",
+      "why": "Provides the required STM32F405 controller for real-time motor control and safety state machine.",
+      "notes": "Requires a soldered rover harness; do not use loose breadboard wiring."
+    },
+    {
+      "id": "imu",
+      "name": "I2C 9-axis IMU breakout",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Adafruit BNO085 9-DOF Orientation IMU - BNO085",
+      "why": "Supplies I2C inertial and yaw-rate data for odometry assistance.",
+      "notes": "Use 3.3 V logic and verify magnetic interference is acceptable at the final mounting location."
+    },
+    {
+      "id": "tof_front_left",
+      "name": "Time-of-flight distance sensor breakout",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Pololu VL53L1X Time-of-Flight Distance Sensor Carrier",
+      "why": "Front-left obstacle detection.",
+      "notes": "Mount behind an IR-transparent window or unobstructed aperture."
+    },
+    {
+      "id": "tof_front_right",
+      "name": "Time-of-flight distance sensor breakout",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Pololu VL53L1X Time-of-Flight Distance Sensor Carrier",
+      "why": "Front-right obstacle detection.",
+      "notes": "Assign a unique I2C address using XSHUT during firmware initialization."
+    },
+    {
+      "id": "tof_side_left",
+      "name": "Time-of-flight distance sensor breakout",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Pololu VL53L1X Time-of-Flight Distance Sensor Carrier",
+      "why": "Left-side clearance detection.",
+      "notes": "Assign a unique I2C address using XSHUT during firmware initialization."
+    },
+    {
+      "id": "tof_side_right",
+      "name": "Time-of-flight distance sensor breakout",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Pololu VL53L1X Time-of-Flight Distance Sensor Carrier",
+      "why": "Right-side clearance detection.",
+      "notes": "Assign a unique I2C address using XSHUT during firmware initialization."
+    },
+    {
+      "id": "companion",
+      "name": "Companion computer",
+      "category": "Computer",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Raspberry Pi 5 Model B 4GB",
+      "why": "Runs AprilTag detection and sends route heartbeat/corrections to the STM32.",
+      "notes": "It is not in the emergency-stop authority path."
+    },
+    {
+      "id": "camera",
+      "name": "Camera Module 3 Wide",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Raspberry Pi Camera Module 3 Wide",
+      "why": "Captures installed fiducial markers for fixed-route correction.",
+      "notes": "Verify marker size, lighting, camera height, field of view, and motion blur on the actual route."
+    },
+    {
+      "id": "buck_5v",
+      "name": "24 V to 5 V 10 A DC/DC converter",
+      "category": "Regulator",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Pololu 5V, 9A Step-Down Voltage Regulator D24V90F5",
+      "why": "Powers the Raspberry Pi, Nucleo board, sensors, and 24 V contactor coil control electronics from a regulated rail.",
+      "notes": "Verify thermal performance and total 5 V load. Use a separately fused input branch."
+    },
+    {
+      "id": "estop",
+      "name": "Twist-release emergency-stop switch, 2NC contacts",
+      "category": "Safety",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Schneider Electric Harmony XB5AS8442",
+      "why": "One NC contact interrupts contactor-coil power; the second reports emergency-stop state to the STM32.",
+      "notes": "Install visibly accessible on the rover exterior; verify contact block pin designations before wiring."
+    },
+    {
+      "id": "chassis",
+      "name": "Fabricated indoor rover chassis with payload tray and electronics enclosure",
+      "category": "Mechanical Structure",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Custom fabricated 6061-T6 aluminum chassis; final drawing required",
+      "why": "Supports 20 lb payload, battery restraint, wheel mounts, clearance, and guarded electronics.",
+      "notes": "Unverified mechanical design item. Target at least 35 mm underside clearance and protected sensor mounting."
+    },
+    {
+      "id": "harness",
+      "name": "Automotive-grade wire, terminals, fuse labels, heat-shrink, and strain relief",
+      "category": "Support",
+      "quantity": "1 harness set",
+      "required": true,
+      "exact_part": "18 AWG TXL for motors; 14 AWG TXL for battery/main drive feed; insulated crimp terminals",
+      "why": "Creates vibration-resistant high-current and signal wiring.",
+      "notes": "Keep motor wiring physically separated from I2C, encoder, and camera wiring."
+    },
+    {
+      "id": "smoke_stopper",
+      "name": "XT60 inline fused first-power-up test lead",
+      "category": "Safety Tool",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "ISDT XT60 Smoke Stopper",
+      "why": "Limits damage during initial battery power-up.",
+      "notes": "Temporary commissioning tool only; never leave in the operating power path."
+    },
+    {
+      "id": "charger",
+      "name": "24 V LiFePO4 battery charger",
+      "category": "External Tool",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Bioenno Power 29.2V 5A LiFePO4 Battery Charger",
+      "why": "Charges the selected 24 V LiFePO4 battery outside rover operation.",
+      "notes": "Verify charger connector polarity and battery manufacturer approval."
+    }
+  ],
+  "components": [
+    {
+      "id": "battery_pack",
+      "label": "24 V LiFePO4 battery",
+      "type": "Power Source",
+      "layer": "power",
+      "role": "24V_BAT source",
+      "part_id": "battery",
+      "voltage": "25.6 V nominal, 30 Ah",
+      "interfaces": [
+        "BAT+",
+        "BAT-"
+      ],
+      "pins": [
+        "BAT+",
+        "BAT-"
+      ],
+      "quantity": 1,
+      "description": "Primary rover energy source."
+    },
+    {
+      "id": "main_input_fuse",
+      "label": "60 A main fuse",
+      "type": "Passive",
+      "layer": "power",
+      "role": "Battery fault protection",
+      "part_id": "main_fuse",
+      "voltage": "32 V DC maximum",
+      "interfaces": [
+        "IN",
+        "OUT"
+      ],
+      "pins": [
+        "IN",
+        "OUT"
+      ],
+      "quantity": 1,
+      "description": "Series protection on BAT+."
+    },
+    {
+      "id": "protected_distribution",
+      "label": "Protected power distribution",
+      "type": "Power Distribution",
+      "layer": "power",
+      "role": "Fused branch distribution",
+      "part_id": "power_distribution",
+      "voltage": "24V_FUSED",
+      "interfaces": [
+        "BAT_IN",
+        "MOTOR_BRANCH",
+        "LOGIC_BRANCH",
+        "GND_BUS"
+      ],
+      "pins": [
+        "BAT_IN",
+        "MOTOR_BRANCH",
+        "LOGIC_BRANCH",
+        "GND_BUS"
+      ],
+      "quantity": 1,
+      "description": "Protected 24 V branch and common return hub."
+    },
+    {
+      "id": "motor_contactor",
+      "label": "Motor power contactor",
+      "type": "Driver",
+      "layer": "power",
+      "role": "Emergency motor-power isolation",
+      "part_id": "contactor",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "MAIN_IN",
+        "MAIN_OUT",
+        "COIL+",
+        "COIL-"
+      ],
+      "pins": [
+        "MAIN_IN",
+        "MAIN_OUT",
+        "COIL+",
+        "COIL-"
+      ],
+      "quantity": 1,
+      "description": "Disconnects motor-driver supply on E-stop."
+    },
+    {
+      "id": "logic_buck",
+      "label": "5 V logic regulator",
+      "type": "Regulator",
+      "layer": "power",
+      "role": "24 V to 5 V regulation",
+      "part_id": "buck_5v",
+      "voltage": "24V_LOGIC_IN to 5V_LOGIC",
+      "interfaces": [
+        "VIN",
+        "GND_IN",
+        "VOUT",
+        "GND_OUT"
+      ],
+      "pins": [
+        "VIN",
+        "GND_IN",
+        "VOUT",
+        "GND_OUT"
+      ],
+      "quantity": 1,
+      "description": "Regulated logic supply."
+    },
+    {
+      "id": "stm32f405",
+      "label": "STM32F405 controller",
+      "type": "Controller",
+      "layer": "compute",
+      "role": "Real-time motion and safety authority",
+      "part_id": "stm32_controller",
+      "voltage": "5V_LOGIC input; 3.3 V GPIO",
+      "interfaces": [
+        "I2C1",
+        "UART1",
+        "UART2",
+        "UART3",
+        "ENCODERS",
+        "ESTOP"
+      ],
+      "pins": [
+        "5V",
+        "GND",
+        "PB8_SCL",
+        "PB9_SDA",
+        "PA9_TX1",
+        "PA10_RX1",
+        "PA2_TX2",
+        "PA3_RX2",
+        "PB10_TX3",
+        "PA8_ESTOP"
+      ],
+      "quantity": 1,
+      "description": "Commands motors and stops on safety faults."
+    },
+    {
+      "id": "raspberry_pi",
+      "label": "Fiducial companion computer",
+      "type": "Computer",
+      "layer": "compute",
+      "role": "AprilTag route correction and supervisor heartbeat",
+      "part_id": "companion",
+      "voltage": "5V_LOGIC",
+      "interfaces": [
+        "CSI0",
+        "UART_GPIO"
+      ],
+      "pins": [
+        "5V",
+        "GND",
+        "CSI0",
+        "GPIO14_TXD",
+        "GPIO15_RXD"
+      ],
+      "quantity": 1,
+      "description": "Non-safety companion for marker recognition."
+    },
+    {
+      "id": "fiducial_camera",
+      "label": "Fiducial camera",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Reads installed route fiducials",
+      "part_id": "camera",
+      "voltage": "CSI host-powered",
+      "interfaces": [
+        "CSI ribbon"
+      ],
+      "pins": [
+        "CSI"
+      ],
+      "quantity": 1,
+      "description": "Camera for AprilTag observation."
+    },
+    {
+      "id": "imu_module",
+      "label": "I2C IMU",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Yaw-rate and motion sensing",
+      "part_id": "imu",
+      "voltage": "3.3V_GPIO domain",
+      "interfaces": [
+        "I2C"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SCL",
+        "SDA"
+      ],
+      "quantity": 1,
+      "description": "Odometry-support IMU."
+    },
+    {
+      "id": "front_left_tof",
+      "label": "Front-left ToF",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Forward obstacle detection",
+      "part_id": "tof_front_left",
+      "voltage": "3.3V_GPIO domain",
+      "interfaces": [
+        "I2C"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SCL",
+        "SDA",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Forward left sensing zone."
+    },
+    {
+      "id": "front_right_tof",
+      "label": "Front-right ToF",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Forward obstacle detection",
+      "part_id": "tof_front_right",
+      "voltage": "3.3V_GPIO domain",
+      "interfaces": [
+        "I2C"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SCL",
+        "SDA",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Forward right sensing zone."
+    },
+    {
+      "id": "side_left_tof",
+      "label": "Side-left ToF",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Left clearance detection",
+      "part_id": "tof_side_left",
+      "voltage": "3.3V_GPIO domain",
+      "interfaces": [
+        "I2C"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SCL",
+        "SDA",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Left clearance sensing."
+    },
+    {
+      "id": "side_right_tof",
+      "label": "Side-right ToF",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Right clearance detection",
+      "part_id": "tof_side_right",
+      "voltage": "3.3V_GPIO domain",
+      "interfaces": [
+        "I2C"
+      ],
+      "pins": [
+        "VIN",
+        "GND",
+        "SCL",
+        "SDA",
+        "XSHUT"
+      ],
+      "quantity": 1,
+      "description": "Right clearance sensing."
+    },
+    {
+      "id": "left_motor_driver",
+      "label": "Left dual motor driver",
+      "type": "Driver",
+      "layer": "actuator",
+      "role": "Drives left front and rear motors",
+      "part_id": "motor_driver",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "S1_SERIAL",
+        "M1",
+        "M2",
+        "B+",
+        "B-"
+      ],
+      "pins": [
+        "B+",
+        "B-",
+        "S1",
+        "0V",
+        "M1A",
+        "M1B",
+        "M2A",
+        "M2B"
+      ],
+      "quantity": 1,
+      "description": "Left-side two-channel drive."
+    },
+    {
+      "id": "right_motor_driver",
+      "label": "Right dual motor driver",
+      "type": "Driver",
+      "layer": "actuator",
+      "role": "Drives right front and rear motors",
+      "part_id": "motor_driver",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "S1_SERIAL",
+        "M1",
+        "M2",
+        "B+",
+        "B-"
+      ],
+      "pins": [
+        "B+",
+        "B-",
+        "S1",
+        "0V",
+        "M1A",
+        "M1B",
+        "M2A",
+        "M2B"
+      ],
+      "quantity": 1,
+      "description": "Right-side two-channel drive."
+    },
+    {
+      "id": "left_front_motor",
+      "label": "Left-front encoder gearmotor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Left-front traction and encoder feedback",
+      "part_id": "gear_motor",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "MOTOR",
+        "ENCODER"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "ENC_A",
+        "ENC_B",
+        "ENC_VCC",
+        "ENC_GND"
+      ],
+      "quantity": 1,
+      "description": "Driven wheel motor."
+    },
+    {
+      "id": "left_rear_motor",
+      "label": "Left-rear encoder gearmotor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Left-rear traction and encoder feedback",
+      "part_id": "gear_motor",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "MOTOR",
+        "ENCODER"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "ENC_A",
+        "ENC_B",
+        "ENC_VCC",
+        "ENC_GND"
+      ],
+      "quantity": 1,
+      "description": "Driven wheel motor."
+    },
+    {
+      "id": "right_front_motor",
+      "label": "Right-front encoder gearmotor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Right-front traction and encoder feedback",
+      "part_id": "gear_motor",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "MOTOR",
+        "ENCODER"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "ENC_A",
+        "ENC_B",
+        "ENC_VCC",
+        "ENC_GND"
+      ],
+      "quantity": 1,
+      "description": "Driven wheel motor."
+    },
+    {
+      "id": "right_rear_motor",
+      "label": "Right-rear encoder gearmotor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Right-rear traction and encoder feedback",
+      "part_id": "gear_motor",
+      "voltage": "24V_MOTOR",
+      "interfaces": [
+        "MOTOR",
+        "ENCODER"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "ENC_A",
+        "ENC_B",
+        "ENC_VCC",
+        "ENC_GND"
+      ],
+      "quantity": 1,
+      "description": "Driven wheel motor."
+    },
+    {
+      "id": "emergency_stop",
+      "label": "Dual-NC emergency stop",
+      "type": "Connector",
+      "layer": "power",
+      "role": "Manual emergency input",
+      "part_id": "estop",
+      "voltage": "24V coil contact and GND GPIO contact",
+      "interfaces": [
+        "NC_POWER",
+        "NC_SIGNAL"
+      ],
+      "pins": [
+        "NC_POWER_COM",
+        "NC_POWER_NC",
+        "NC_SIGNAL_COM",
+        "NC_SIGNAL_NC"
+      ],
+      "quantity": 1,
+      "description": "Cuts contactor coil and reports E-stop state."
+    },
+    {
+      "id": "rover_chassis",
+      "label": "Payload chassis and enclosure",
+      "type": "Mechanical Structure",
+      "layer": "mechanical",
+      "role": "Supports drivetrain, payload, and electronics",
+      "part_id": "chassis",
+      "voltage": "N/A",
+      "interfaces": [
+        "motor_mounts",
+        "payload_tray",
+        "electronics_bay"
+      ],
+      "pins": [
+        "motor_mounts",
+        "payload_tray",
+        "electronics_bay"
+      ],
+      "quantity": 1,
+      "description": "Fabricated structure for indoor terrain."
+    }
+  ],
+  "connections": [
+    {
+      "id": "c01",
+      "from": "battery_pack",
+      "to": "main_input_fuse",
+      "label": "24V_BAT",
+      "interface": "battery protection",
+      "wire_kind": "power",
+      "from_pin": "BAT+",
+      "to_pin": "IN",
+      "wire": "14 AWG red",
+      "description": "Battery positive through main fuse.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "BAT+",
+      "to_interface_id": "IN",
+      "compatibility_status": "unverified",
+      "reason": "Final fuse depends on measured peak current.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c02",
+      "from": "main_input_fuse",
+      "to": "protected_distribution",
+      "label": "24V_FUSED",
+      "interface": "distribution input",
+      "wire_kind": "power",
+      "from_pin": "OUT",
+      "to_pin": "BAT_IN",
+      "wire": "14 AWG red",
+      "description": "Fused battery positive to distribution.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "OUT",
+      "to_interface_id": "BAT_IN",
+      "compatibility_status": "compatible",
+      "reason": "32 V distribution supports 24 V system.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c03",
+      "from": "battery_pack",
+      "to": "protected_distribution",
+      "label": "GND_COMMON",
+      "interface": "return bus",
+      "wire_kind": "power",
+      "from_pin": "BAT-",
+      "to_pin": "GND_BUS",
+      "wire": "14 AWG black",
+      "description": "Battery return to common return bus.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "BAT-",
+      "to_interface_id": "GND_BUS",
+      "compatibility_status": "compatible",
+      "reason": "Common return required.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c04",
+      "from": "protected_distribution",
+      "to": "motor_contactor",
+      "label": "24V_MOTOR_PRECONTACT",
+      "interface": "motor branch",
+      "wire_kind": "power",
+      "from_pin": "MOTOR_BRANCH",
+      "to_pin": "MAIN_IN",
+      "wire": "14 AWG red",
+      "description": "Fused motor branch enters contactor.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "MOTOR_BRANCH",
+      "to_interface_id": "MAIN_IN",
+      "compatibility_status": "unverified",
+      "reason": "Branch fuse awaits current test.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c05",
+      "from": "protected_distribution",
+      "to": "logic_buck",
+      "label": "24V_LOGIC_IN",
+      "interface": "logic branch",
+      "wire_kind": "power",
+      "from_pin": "LOGIC_BRANCH",
+      "to_pin": "VIN",
+      "wire": "18 AWG red",
+      "description": "Fused logic branch feeds buck input.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "LOGIC_BRANCH",
+      "to_interface_id": "VIN",
+      "compatibility_status": "compatible",
+      "reason": "Buck accepts 24 V input.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c06",
+      "from": "protected_distribution",
+      "to": "logic_buck",
+      "label": "GND_COMMON",
+      "interface": "logic return",
+      "wire_kind": "power",
+      "from_pin": "GND_BUS",
+      "to_pin": "GND_IN",
+      "wire": "18 AWG black",
+      "description": "Logic buck return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND_BUS",
+      "to_interface_id": "GND_IN",
+      "compatibility_status": "compatible",
+      "reason": "Required regulator return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c07",
+      "from": "motor_contactor",
+      "to": "left_motor_driver",
+      "label": "24V_MOTOR",
+      "interface": "driver supply",
+      "wire_kind": "power",
+      "from_pin": "MAIN_OUT",
+      "to_pin": "B+",
+      "wire": "18 AWG red",
+      "description": "Contactor-switched supply to left driver.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "MAIN_OUT",
+      "to_interface_id": "B+",
+      "compatibility_status": "unverified",
+      "reason": "Wire and fuse sizing await motor stall current.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c08",
+      "from": "protected_distribution",
+      "to": "left_motor_driver",
+      "label": "GND_COMMON",
+      "interface": "driver return",
+      "wire_kind": "power",
+      "from_pin": "GND_BUS",
+      "to_pin": "B-",
+      "wire": "18 AWG black",
+      "description": "Left driver return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND_BUS",
+      "to_interface_id": "B-",
+      "compatibility_status": "compatible",
+      "reason": "Common reference and power return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c09",
+      "from": "motor_contactor",
+      "to": "right_motor_driver",
+      "label": "24V_MOTOR",
+      "interface": "driver supply",
+      "wire_kind": "power",
+      "from_pin": "MAIN_OUT",
+      "to_pin": "B+",
+      "wire": "18 AWG red",
+      "description": "Contactor-switched supply to right driver.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "MAIN_OUT",
+      "to_interface_id": "B+",
+      "compatibility_status": "unverified",
+      "reason": "Wire and fuse sizing await motor stall current.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c10",
+      "from": "protected_distribution",
+      "to": "right_motor_driver",
+      "label": "GND_COMMON",
+      "interface": "driver return",
+      "wire_kind": "power",
+      "from_pin": "GND_BUS",
+      "to_pin": "B-",
+      "wire": "18 AWG black",
+      "description": "Right driver return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND_BUS",
+      "to_interface_id": "B-",
+      "compatibility_status": "compatible",
+      "reason": "Common reference and power return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c11",
+      "from": "logic_buck",
+      "to": "stm32f405",
+      "label": "5V_LOGIC",
+      "interface": "controller supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT",
+      "to_pin": "5V",
+      "wire": "22 AWG red",
+      "description": "Regulated 5 V controller power.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "5V",
+      "compatibility_status": "compatible",
+      "reason": "Nucleo accepts 5 V input.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c12",
+      "from": "logic_buck",
+      "to": "stm32f405",
+      "label": "GND_COMMON",
+      "interface": "controller return",
+      "wire_kind": "power",
+      "from_pin": "GND_OUT",
+      "to_pin": "GND",
+      "wire": "22 AWG black",
+      "description": "Controller return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND_OUT",
+      "to_interface_id": "GND",
+      "compatibility_status": "compatible",
+      "reason": "Required supply return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c13",
+      "from": "logic_buck",
+      "to": "raspberry_pi",
+      "label": "5V_LOGIC",
+      "interface": "computer supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT",
+      "to_pin": "5V",
+      "wire": "20 AWG red",
+      "description": "Regulated Pi supply.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "5V",
+      "compatibility_status": "unverified",
+      "reason": "Verify total 5 V cable drop and peak Pi load.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c14",
+      "from": "logic_buck",
+      "to": "raspberry_pi",
+      "label": "GND_COMMON",
+      "interface": "computer return",
+      "wire_kind": "power",
+      "from_pin": "GND_OUT",
+      "to_pin": "GND",
+      "wire": "20 AWG black",
+      "description": "Pi return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND_OUT",
+      "to_interface_id": "GND",
+      "compatibility_status": "compatible",
+      "reason": "Required supply return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c15",
+      "from": "raspberry_pi",
+      "to": "fiducial_camera",
+      "label": "CSI0",
+      "interface": "CSI ribbon",
+      "wire_kind": "data",
+      "from_pin": "CSI0",
+      "to_pin": "CSI",
+      "wire": "15-pin CSI ribbon",
+      "description": "Camera data and host-provided power bundle.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "CSI0",
+      "to_interface_id": "CSI ribbon",
+      "compatibility_status": "compatible",
+      "reason": "Selected Pi camera uses CSI interface.",
+      "assumptions": [
+        "CSI ribbon supplies camera operating power and return."
+      ],
+      "confidence": 0.9
+    },
+    {
+      "id": "c16",
+      "from": "logic_buck",
+      "to": "imu_module",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT via Nucleo 3V3 regulator",
+      "to_pin": "VIN",
+      "wire": "26 AWG red",
+      "description": "3.3 V IMU supply derived on Nucleo board.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "VIN",
+      "compatibility_status": "uncertain",
+      "reason": "Confirm Nucleo 3.3 V regulator budget before final harness.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c17",
+      "from": "stm32f405",
+      "to": "imu_module",
+      "label": "GND_COMMON",
+      "interface": "sensor return",
+      "wire_kind": "power",
+      "from_pin": "GND",
+      "to_pin": "GND",
+      "wire": "26 AWG black",
+      "description": "IMU return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND",
+      "to_interface_id": "GND",
+      "compatibility_status": "compatible",
+      "reason": "Shared logic reference.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c18",
+      "from": "stm32f405",
+      "to": "imu_module",
+      "label": "I2C_SCL/SDA",
+      "interface": "I2C1",
+      "wire_kind": "data",
+      "from_pin": "PB8_SCL,PB9_SDA",
+      "to_pin": "SCL,SDA",
+      "wire": "twisted 26 AWG pair",
+      "description": "IMU I2C bus.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "I2C1",
+      "to_interface_id": "I2C",
+      "compatibility_status": "unverified",
+      "reason": "Verify pull-ups and cable capacitance.",
+      "assumptions": [],
+      "confidence": 0.75
+    },
+    {
+      "id": "c19",
+      "from": "logic_buck",
+      "to": "front_left_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT via Nucleo 3V3 regulator",
+      "to_pin": "VIN",
+      "wire": "26 AWG red",
+      "description": "Front-left sensor supply.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "VIN",
+      "compatibility_status": "uncertain",
+      "reason": "Verify aggregate 3.3 V budget.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c20",
+      "from": "stm32f405",
+      "to": "front_left_tof",
+      "label": "GND_COMMON + I2C",
+      "interface": "I2C1",
+      "wire_kind": "data",
+      "from_pin": "GND,PB8_SCL,PB9_SDA",
+      "to_pin": "GND,SCL,SDA",
+      "wire": "26 AWG harness",
+      "description": "Front-left return and I2C bus.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "I2C1",
+      "to_interface_id": "I2C",
+      "compatibility_status": "unverified",
+      "reason": "Separate return conductor is included; verify bus pull-ups.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c21",
+      "from": "logic_buck",
+      "to": "front_right_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT via Nucleo 3V3 regulator",
+      "to_pin": "VIN",
+      "wire": "26 AWG red",
+      "description": "Front-right sensor supply.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "VIN",
+      "compatibility_status": "uncertain",
+      "reason": "Verify aggregate 3.3 V budget.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c22",
+      "from": "stm32f405",
+      "to": "front_right_tof",
+      "label": "GND_COMMON + I2C",
+      "interface": "I2C1",
+      "wire_kind": "data",
+      "from_pin": "GND,PB8_SCL,PB9_SDA",
+      "to_pin": "GND,SCL,SDA",
+      "wire": "26 AWG harness",
+      "description": "Front-right return and I2C bus.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "I2C1",
+      "to_interface_id": "I2C",
+      "compatibility_status": "unverified",
+      "reason": "Set unique address using XSHUT.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c23",
+      "from": "logic_buck",
+      "to": "side_left_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT via Nucleo 3V3 regulator",
+      "to_pin": "VIN",
+      "wire": "26 AWG red",
+      "description": "Side-left sensor supply.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "VIN",
+      "compatibility_status": "uncertain",
+      "reason": "Verify aggregate 3.3 V budget.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c24",
+      "from": "stm32f405",
+      "to": "side_left_tof",
+      "label": "GND_COMMON + I2C",
+      "interface": "I2C1",
+      "wire_kind": "data",
+      "from_pin": "GND,PB8_SCL,PB9_SDA",
+      "to_pin": "GND,SCL,SDA",
+      "wire": "26 AWG harness",
+      "description": "Side-left return and I2C bus.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "I2C1",
+      "to_interface_id": "I2C",
+      "compatibility_status": "unverified",
+      "reason": "Set unique address using XSHUT.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c25",
+      "from": "logic_buck",
+      "to": "side_right_tof",
+      "label": "3V3_LOGIC",
+      "interface": "sensor supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT via Nucleo 3V3 regulator",
+      "to_pin": "VIN",
+      "wire": "26 AWG red",
+      "description": "Side-right sensor supply.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "VOUT",
+      "to_interface_id": "VIN",
+      "compatibility_status": "uncertain",
+      "reason": "Verify aggregate 3.3 V budget.",
+      "assumptions": [],
+      "confidence": 0.6
+    },
+    {
+      "id": "c26",
+      "from": "stm32f405",
+      "to": "side_right_tof",
+      "label": "GND_COMMON + I2C",
+      "interface": "I2C1",
+      "wire_kind": "data",
+      "from_pin": "GND,PB8_SCL,PB9_SDA",
+      "to_pin": "GND,SCL,SDA",
+      "wire": "26 AWG harness",
+      "description": "Side-right return and I2C bus.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "I2C1",
+      "to_interface_id": "I2C",
+      "compatibility_status": "unverified",
+      "reason": "Set unique address using XSHUT.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c27",
+      "from": "stm32f405",
+      "to": "left_motor_driver",
+      "label": "MOTOR_SERIAL_LEFT",
+      "interface": "simplex UART",
+      "wire_kind": "data",
+      "from_pin": "PA9_TX1",
+      "to_pin": "S1",
+      "wire": "26 AWG signal",
+      "description": "STM32 serial command to left driver.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "UART1",
+      "to_interface_id": "S1_SERIAL",
+      "compatibility_status": "unverified",
+      "reason": "Confirm Sabertooth serial logic thresholds and configured timeout.",
+      "assumptions": [
+        "Simplex TX command link."
+      ],
+      "confidence": 0.75
+    },
+    {
+      "id": "c28",
+      "from": "stm32f405",
+      "to": "right_motor_driver",
+      "label": "MOTOR_SERIAL_RIGHT",
+      "interface": "simplex UART",
+      "wire_kind": "data",
+      "from_pin": "PA2_TX2",
+      "to_pin": "S1",
+      "wire": "26 AWG signal",
+      "description": "STM32 serial command to right driver.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "UART2",
+      "to_interface_id": "S1_SERIAL",
+      "compatibility_status": "unverified",
+      "reason": "Confirm driver serial mode and timeout.",
+      "assumptions": [
+        "Simplex TX command link."
+      ],
+      "confidence": 0.75
+    },
+    {
+      "id": "c29",
+      "from": "stm32f405",
+      "to": "left_motor_driver",
+      "label": "GND_COMMON",
+      "interface": "command reference",
+      "wire_kind": "power",
+      "from_pin": "GND",
+      "to_pin": "0V",
+      "wire": "26 AWG black",
+      "description": "Left serial reference.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND",
+      "to_interface_id": "0V",
+      "compatibility_status": "compatible",
+      "reason": "Required command reference.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c30",
+      "from": "stm32f405",
+      "to": "right_motor_driver",
+      "label": "GND_COMMON",
+      "interface": "command reference",
+      "wire_kind": "power",
+      "from_pin": "GND",
+      "to_pin": "0V",
+      "wire": "26 AWG black",
+      "description": "Right serial reference.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND",
+      "to_interface_id": "0V",
+      "compatibility_status": "compatible",
+      "reason": "Required command reference.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c31",
+      "from": "left_motor_driver",
+      "to": "left_front_motor",
+      "label": "LEFT_FRONT_MOTOR",
+      "interface": "M1 output",
+      "wire_kind": "power",
+      "from_pin": "M1A,M1B",
+      "to_pin": "M+,M-",
+      "wire": "18 AWG paired",
+      "description": "Reversible motor pair.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "M1",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Verify motor stall current below driver capability.",
+      "assumptions": [],
+      "confidence": 0.75
+    },
+    {
+      "id": "c32",
+      "from": "left_motor_driver",
+      "to": "left_rear_motor",
+      "label": "LEFT_REAR_MOTOR",
+      "interface": "M2 output",
+      "wire_kind": "power",
+      "from_pin": "M2A,M2B",
+      "to_pin": "M+,M-",
+      "wire": "18 AWG paired",
+      "description": "Reversible motor pair.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "M2",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Verify motor stall current below driver capability.",
+      "assumptions": [],
+      "confidence": 0.75
+    },
+    {
+      "id": "c33",
+      "from": "right_motor_driver",
+      "to": "right_front_motor",
+      "label": "RIGHT_FRONT_MOTOR",
+      "interface": "M1 output",
+      "wire_kind": "power",
+      "from_pin": "M1A,M1B",
+      "to_pin": "M+,M-",
+      "wire": "18 AWG paired",
+      "description": "Reversible motor pair.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "M1",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Verify motor stall current below driver capability.",
+      "assumptions": [],
+      "confidence": 0.75
+    },
+    {
+      "id": "c34",
+      "from": "right_motor_driver",
+      "to": "right_rear_motor",
+      "label": "RIGHT_REAR_MOTOR",
+      "interface": "M2 output",
+      "wire_kind": "power",
+      "from_pin": "M2A,M2B",
+      "to_pin": "M+,M-",
+      "wire": "18 AWG paired",
+      "description": "Reversible motor pair.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "M2",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Verify motor stall current below driver capability.",
+      "assumptions": [],
+      "confidence": 0.75
+    },
+    {
+      "id": "c35",
+      "from": "raspberry_pi",
+      "to": "stm32f405",
+      "label": "ROUTE_HEARTBEAT_TX",
+      "interface": "UART3",
+      "wire_kind": "data",
+      "from_pin": "GPIO14_TXD",
+      "to_pin": "PA3_RX2",
+      "wire": "26 AWG signal",
+      "description": "Companion route heartbeat and fiducial corrections.",
+      "kind": "data",
+      "direction": "output",
+      "from_interface_id": "UART_GPIO",
+      "to_interface_id": "UART2",
+      "compatibility_status": "compatible",
+      "reason": "Both endpoints use 3.3 V UART.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c36",
+      "from": "stm32f405",
+      "to": "raspberry_pi",
+      "label": "ROUTE_STATUS_TX",
+      "interface": "UART",
+      "wire_kind": "data",
+      "from_pin": "PB10_TX3",
+      "to_pin": "GPIO15_RXD",
+      "wire": "26 AWG signal",
+      "description": "STM32 motion and fault status to companion.",
+      "kind": "data",
+      "direction": "output",
+      "from_interface_id": "UART3",
+      "to_interface_id": "UART_GPIO",
+      "compatibility_status": "compatible",
+      "reason": "Both endpoints use 3.3 V UART.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c37",
+      "from": "protected_distribution",
+      "to": "emergency_stop",
+      "label": "24V_COIL_FEED",
+      "interface": "NC power contact",
+      "wire_kind": "power",
+      "from_pin": "LOGIC_BRANCH",
+      "to_pin": "NC_POWER_COM",
+      "wire": "22 AWG red",
+      "description": "Protected 24 V coil feed enters E-stop NC contact.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "LOGIC_BRANCH",
+      "to_interface_id": "NC_POWER",
+      "compatibility_status": "unverified",
+      "reason": "Confirm contactor coil current and fuse.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c38",
+      "from": "emergency_stop",
+      "to": "motor_contactor",
+      "label": "24V_COIL_ENABLE",
+      "interface": "NC power contact",
+      "wire_kind": "power",
+      "from_pin": "NC_POWER_NC",
+      "to_pin": "COIL+",
+      "wire": "22 AWG red",
+      "description": "Closed E-stop energizes contactor coil.",
+      "kind": "safety",
+      "direction": "output",
+      "from_interface_id": "NC_POWER",
+      "to_interface_id": "COIL+",
+      "compatibility_status": "unverified",
+      "reason": "Add coil flyback suppression per contactor datasheet.",
+      "assumptions": [],
+      "confidence": 0.75
+    },
+    {
+      "id": "c39",
+      "from": "protected_distribution",
+      "to": "motor_contactor",
+      "label": "GND_COMMON",
+      "interface": "coil return",
+      "wire_kind": "power",
+      "from_pin": "GND_BUS",
+      "to_pin": "COIL-",
+      "wire": "22 AWG black",
+      "description": "Contactor coil return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "GND_BUS",
+      "to_interface_id": "COIL-",
+      "compatibility_status": "compatible",
+      "reason": "Required coil circuit return.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c40",
+      "from": "emergency_stop",
+      "to": "stm32f405",
+      "label": "ESTOP_NC_INPUT",
+      "interface": "GPIO pull-up contact",
+      "wire_kind": "data",
+      "from_pin": "NC_SIGNAL_NC",
+      "to_pin": "PA8_ESTOP",
+      "wire": "26 AWG signal",
+      "description": "NC contact grounds GPIO when E-stop is released.",
+      "kind": "safety",
+      "direction": "input",
+      "from_interface_id": "NC_SIGNAL",
+      "to_interface_id": "ESTOP",
+      "compatibility_status": "unverified",
+      "reason": "Configure GPIO internal pull-up and debounce.",
+      "assumptions": [],
+      "confidence": 0.8
+    },
+    {
+      "id": "c41",
+      "from": "emergency_stop",
+      "to": "stm32f405",
+      "label": "GND_COMMON",
+      "interface": "GPIO contact return",
+      "wire_kind": "power",
+      "from_pin": "NC_SIGNAL_COM",
+      "to_pin": "GND",
+      "wire": "26 AWG black",
+      "description": "E-stop signal contact common to controller ground.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "NC_SIGNAL",
+      "to_interface_id": "GND",
+      "compatibility_status": "compatible",
+      "reason": "Dry-contact reference path.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c42",
+      "from": "rover_chassis",
+      "to": "left_front_motor",
+      "label": "MOUNT_LEFT_FRONT",
+      "interface": "motor mount",
+      "wire_kind": "mechanical",
+      "from_pin": "motor_mounts",
+      "to_pin": "gearbox face",
+      "wire": "M3/M4 fasteners",
+      "description": "Mounts left-front motor.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "motor_mounts",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Final motor mounting pattern must match selected shaft variant.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c43",
+      "from": "rover_chassis",
+      "to": "left_rear_motor",
+      "label": "MOUNT_LEFT_REAR",
+      "interface": "motor mount",
+      "wire_kind": "mechanical",
+      "from_pin": "motor_mounts",
+      "to_pin": "gearbox face",
+      "wire": "M3/M4 fasteners",
+      "description": "Mounts left-rear motor.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "motor_mounts",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Final motor mounting pattern must match selected shaft variant.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c44",
+      "from": "rover_chassis",
+      "to": "right_front_motor",
+      "label": "MOUNT_RIGHT_FRONT",
+      "interface": "motor mount",
+      "wire_kind": "mechanical",
+      "from_pin": "motor_mounts",
+      "to_pin": "gearbox face",
+      "wire": "M3/M4 fasteners",
+      "description": "Mounts right-front motor.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "motor_mounts",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Final motor mounting pattern must match selected shaft variant.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c45",
+      "from": "rover_chassis",
+      "to": "right_rear_motor",
+      "label": "MOUNT_RIGHT_REAR",
+      "interface": "motor mount",
+      "wire_kind": "mechanical",
+      "from_pin": "motor_mounts",
+      "to_pin": "gearbox face",
+      "wire": "M3/M4 fasteners",
+      "description": "Mounts right-rear motor.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "motor_mounts",
+      "to_interface_id": "MOTOR",
+      "compatibility_status": "unverified",
+      "reason": "Final motor mounting pattern must match selected shaft variant.",
+      "assumptions": [],
+      "confidence": 0.7
+    }
+  ],
+  "system_map": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "req_payload",
+        "domain": "requirements",
+        "kind": "requirement",
+        "label": "Payload and terrain",
+        "summary": "Carry 20 lb on indoor tile, concrete, and low-pile carpet; cross 15 mm thresholds and 5\u00b0 ramps.",
+        "specifications": {
+          "payload_lb": 20,
+          "threshold_mm": 15,
+          "ramp_deg": 5
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "rover_chassis",
+          "left_front_motor",
+          "left_rear_motor",
+          "right_front_motor",
+          "right_rear_motor"
+        ],
+        "related_material_ids": [
+          "chassis",
+          "gear_motor",
+          "wheel"
+        ],
+        "verification_status": "specified",
+        "unresolved_questions": [
+          "Final total loaded mass and wheel traction."
+        ],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "req_runtime",
+        "domain": "requirements",
+        "kind": "requirement",
+        "label": "Runtime",
+        "summary": "Two hours mixed-duty operation at maximum payload with battery reserve.",
+        "specifications": {
+          "runtime_h": 2,
+          "battery_system_v": 24
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "battery_pack",
+          "protected_distribution",
+          "logic_buck"
+        ],
+        "related_material_ids": [
+          "battery",
+          "power_distribution",
+          "buck_5v"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Representative mission energy measurement."
+        ],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "req_safety",
+        "domain": "requirements",
+        "kind": "requirement",
+        "label": "Safe stop",
+        "summary": "Stop after controller or communications failure and provide emergency-stop input.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "stm32f405",
+          "emergency_stop",
+          "motor_contactor",
+          "left_motor_driver",
+          "right_motor_driver"
+        ],
+        "related_material_ids": [
+          "estop",
+          "contactor",
+          "motor_driver"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Driver timeout behavior and measured stopping distance."
+        ],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "drive",
+        "domain": "electrical",
+        "kind": "drive_system",
+        "label": "Four-wheel skid drive",
+        "summary": "Two dual drivers power four encoder gearmotors.",
+        "specifications": {
+          "max_speed_mps": 1.5
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "left_motor_driver",
+          "right_motor_driver",
+          "left_front_motor",
+          "left_rear_motor",
+          "right_front_motor",
+          "right_rear_motor"
+        ],
+        "related_material_ids": [
+          "motor_driver",
+          "gear_motor"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Torque and thermal sizing."
+        ],
+        "source": "model",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "navigation",
+        "domain": "software",
+        "kind": "navigation",
+        "label": "Fixed-route navigation",
+        "summary": "STM32 uses encoders and IMU; Pi provides fiducial corrections and heartbeat.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "stm32f405",
+          "raspberry_pi",
+          "fiducial_camera",
+          "imu_module"
+        ],
+        "related_material_ids": [
+          "companion",
+          "camera",
+          "imu"
+        ],
+        "verification_status": "specification_only",
+        "unresolved_questions": [
+          "Marker dimensions, placement, and lost-marker bound."
+        ],
+        "source": "derived",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "obstacle",
+        "domain": "electrical",
+        "kind": "sensing",
+        "label": "Obstacle stop sensing",
+        "summary": "Two front and two side ToF sensors inform conservative stop-first behavior.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "front_left_tof",
+          "front_right_tof",
+          "side_left_tof",
+          "side_right_tof",
+          "stm32f405"
+        ],
+        "related_material_ids": [
+          "tof_front_left",
+          "tof_front_right",
+          "tof_side_left",
+          "tof_side_right"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Stop and caution distances."
+        ],
+        "source": "derived",
+        "optional": false,
+        "render_in_map": true
+      }
+    ],
+    "relationships": [
+      {
+        "id": "r01",
+        "from": "req_payload",
+        "to": "drive",
+        "type": "constrains",
+        "label": "Terrain constrains drive",
+        "rationale": "Thresholds, ramps, and carpet set torque, wheel, and chassis requirements.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r02",
+        "from": "req_runtime",
+        "to": "drive",
+        "type": "constrains",
+        "label": "Energy constrains drive",
+        "rationale": "Mixed-duty energy must include drive peaks and idle loads.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r03",
+        "from": "req_safety",
+        "to": "drive",
+        "type": "controls",
+        "label": "Safety controls drive",
+        "rationale": "E-stop and failure handling must remove or zero motor output.",
+        "requirement_ids": [],
+        "confidence": 0.95,
+        "source": "model"
+      },
+      {
+        "id": "r04",
+        "from": "navigation",
+        "to": "drive",
+        "type": "controls",
+        "label": "Navigation commands motion",
+        "rationale": "STM32 converts route and odometry state into motor commands.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r05",
+        "from": "obstacle",
+        "to": "drive",
+        "type": "controls",
+        "label": "Obstacle stop command",
+        "rationale": "Obstacle detection limits speed and commands stop.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r06",
+        "from": "navigation",
+        "to": "req_safety",
+        "type": "requires",
+        "label": "Heartbeat loss stop",
+        "rationale": "Loss of companion heartbeat requires STM32 safe-stop behavior.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      }
+    ]
+  },
+  "workflow_steps": [
+    {
+      "order": 1,
+      "title": "Freeze mechanical envelope",
+      "goal": "Set safe physical dimensions before purchasing drivetrain parts.",
+      "description": "Weigh the payload, estimate all carried mass, choose wheelbase/track, and design protected 35 mm minimum underside clearance.",
+      "component_ids": [
+        "rover_chassis",
+        "left_front_motor",
+        "left_rear_motor",
+        "right_front_motor",
+        "right_rear_motor"
+      ],
+      "material_ids": [
+        "chassis",
+        "gear_motor",
+        "wheel"
+      ],
+      "connections_to_make": [],
+      "test": "Document total loaded mass, center of gravity, wheel diameter, and route threshold clearance."
+    },
+    {
+      "order": 2,
+      "title": "Validate power and drive ratings",
+      "goal": "Confirm components can survive ramp starts, carpet turns, and temporary stalls.",
+      "description": "Use vendor datasheets to calculate motor stall current, 5\u00b0 ramp torque, driver current margin, battery BMS capability, branch fuses, and 14/18 AWG harness limits.",
+      "component_ids": [
+        "battery_pack",
+        "main_input_fuse",
+        "protected_distribution",
+        "left_motor_driver",
+        "right_motor_driver"
+      ],
+      "material_ids": [
+        "battery",
+        "main_fuse",
+        "power_distribution",
+        "motor_driver",
+        "gear_motor",
+        "harness"
+      ],
+      "connections_to_make": [],
+      "test": "Do not proceed until current, fuse, wire, and BMS ratings are documented."
+    },
+    {
+      "order": 3,
+      "title": "Fabricate chassis and mounts",
+      "goal": "Create a rigid, guarded rover structure.",
+      "description": "Fabricate the chassis, motor plates, payload tray, battery restraint, and sealed electronics bay; mount all four motors symmetrically.",
+      "component_ids": [
+        "rover_chassis",
+        "left_front_motor",
+        "left_rear_motor",
+        "right_front_motor",
+        "right_rear_motor"
+      ],
+      "material_ids": [
+        "chassis",
+        "gear_motor",
+        "wheel"
+      ],
+      "connections_to_make": [
+        "c42",
+        "c43",
+        "c44",
+        "c45"
+      ],
+      "test": "Hand-roll the rover and verify no wheel, wire, or battery enclosure strikes a 15 mm test threshold."
+    },
+    {
+      "order": 4,
+      "title": "Build protected power harness",
+      "goal": "Install the battery protection, distribution, logic regulator, and E-stop contactor circuit.",
+      "description": "Wire BAT+ through the MIDI fuse to distribution, route a fused motor branch through the contactor, and a separately fused branch to the buck. Wire E-stop NC contact in series with the coil.",
+      "component_ids": [
+        "battery_pack",
+        "main_input_fuse",
+        "protected_distribution",
+        "motor_contactor",
+        "logic_buck",
+        "emergency_stop"
+      ],
+      "material_ids": [
+        "battery",
+        "main_fuse",
+        "power_distribution",
+        "contactor",
+        "buck_5v",
+        "estop",
+        "harness",
+        "smoke_stopper"
+      ],
+      "connections_to_make": [
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c37",
+        "c38",
+        "c39"
+      ],
+      "test": "With smoke stopper installed, verify no short and verify E-stop opens the contactor."
+    },
+    {
+      "order": 5,
+      "title": "Install controller, drivers, and motors",
+      "goal": "Complete electrically safe drivetrain wiring.",
+      "description": "Mount electronics in the enclosure, connect driver supply/returns, then connect each motor as a paired reversible output. Label every motor channel.",
+      "component_ids": [
+        "stm32f405",
+        "left_motor_driver",
+        "right_motor_driver",
+        "left_front_motor",
+        "left_rear_motor",
+        "right_front_motor",
+        "right_rear_motor"
+      ],
+      "material_ids": [
+        "stm32_controller",
+        "motor_driver",
+        "gear_motor",
+        "harness"
+      ],
+      "connections_to_make": [
+        "c07",
+        "c08",
+        "c09",
+        "c10",
+        "c31",
+        "c32",
+        "c33",
+        "c34"
+      ],
+      "test": "With wheels raised, verify each motor direction individually at low command before ground driving."
+    },
+    {
+      "order": 6,
+      "title": "Install sensing and companion electronics",
+      "goal": "Provide obstacle, IMU, and fiducial inputs.",
+      "description": "Mount front sensors to cover both front corners, side sensors near widest points, IMU near chassis center, and camera at a rigid downward/forward viewing angle.",
+      "component_ids": [
+        "raspberry_pi",
+        "fiducial_camera",
+        "imu_module",
+        "front_left_tof",
+        "front_right_tof",
+        "side_left_tof",
+        "side_right_tof"
+      ],
+      "material_ids": [
+        "companion",
+        "camera",
+        "imu",
+        "tof_front_left",
+        "tof_front_right",
+        "tof_side_left",
+        "tof_side_right",
+        "harness"
+      ],
+      "connections_to_make": [
+        "c13",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19",
+        "c20",
+        "c21",
+        "c22",
+        "c23",
+        "c24",
+        "c25",
+        "c26"
+      ],
+      "test": "Scan I2C bus, assign unique ToF addresses, and verify unobstructed distance readings."
+    },
+    {
+      "order": 7,
+      "title": "Wire communications and emergency input",
+      "goal": "Make failure handling observable and controllable.",
+      "description": "Connect simplex serial motor-command lines, Pi/STM32 crossed UART, common references, and the E-stop GPIO dry-contact path.",
+      "component_ids": [
+        "stm32f405",
+        "raspberry_pi",
+        "left_motor_driver",
+        "right_motor_driver",
+        "emergency_stop"
+      ],
+      "material_ids": [
+        "stm32_controller",
+        "companion",
+        "motor_driver",
+        "estop",
+        "harness"
+      ],
+      "connections_to_make": [
+        "c27",
+        "c28",
+        "c29",
+        "c30",
+        "c35",
+        "c36",
+        "c40",
+        "c41"
+      ],
+      "test": "Confirm E-stop GPIO changes state and Pi heartbeat loss is detected by STM32."
+    },
+    {
+      "order": 8,
+      "title": "Implement and test safe-stop firmware",
+      "goal": "Establish deterministic stop behavior before route operation.",
+      "description": "Configure driver serial timeout, require Pi heartbeat, default command to zero, reject stale sensor data, and require manual fault reset after E-stop.",
+      "component_ids": [
+        "stm32f405",
+        "left_motor_driver",
+        "right_motor_driver",
+        "raspberry_pi",
+        "emergency_stop"
+      ],
+      "material_ids": [
+        "stm32_controller",
+        "motor_driver",
+        "companion",
+        "estop"
+      ],
+      "connections_to_make": [],
+      "test": "At low speed, test controller reset, Pi disconnect, UART loss, sensor fault, and E-stop; each must stop the rover."
+    },
+    {
+      "order": 9,
+      "title": "Commission fiducial route and mission test",
+      "goal": "Verify payload runtime and stop-first behavior in the intended facility.",
+      "description": "Install AprilTags, record route coordinates, set conservative caution/stop distances, and run representative loaded missions including stops, carpet turns, threshold, and 5\u00b0 ramp.",
+      "component_ids": [
+        "rover_chassis",
+        "stm32f405",
+        "raspberry_pi",
+        "fiducial_camera",
+        "front_left_tof",
+        "front_right_tof",
+        "side_left_tof",
+        "side_right_tof"
+      ],
+      "material_ids": [
+        "battery",
+        "camera",
+        "tof_front_left",
+        "tof_front_right",
+        "tof_side_left",
+        "tof_side_right"
+      ],
+      "connections_to_make": [],
+      "test": "Demonstrate at least two hours mixed-duty with reserve and measure stopping distance at all permitted speeds."
+    }
+  ],
+  "validation_requirements": [
+    {
+      "id": "v01",
+      "requirement": "Drive system safely handles maximum loaded mass, 5\u00b0 ramp starts, 15 mm thresholds, carpet turning, and temporary stall.",
+      "status": "needs_datasheet",
+      "reason": "Motor torque/current, wheel traction, total mass, driver peak limits, BMS limits, fuse ratings, and thermal margins are not yet verified.",
+      "related_material_ids": [
+        "gear_motor",
+        "motor_driver",
+        "battery",
+        "main_fuse",
+        "harness",
+        "wheel"
+      ],
+      "related_component_ids": [
+        "left_motor_driver",
+        "right_motor_driver",
+        "left_front_motor",
+        "left_rear_motor",
+        "right_front_motor",
+        "right_rear_motor"
+      ]
+    },
+    {
+      "id": "v02",
+      "requirement": "At least two hours mixed-duty runtime with reserve at maximum payload.",
+      "status": "missing",
+      "reason": "720 Wh battery is selected provisionally, but actual mission energy must be measured on the representative route.",
+      "related_material_ids": [
+        "battery",
+        "buck_5v"
+      ],
+      "related_component_ids": [
+        "battery_pack",
+        "logic_buck",
+        "left_motor_driver",
+        "right_motor_driver"
+      ]
+    },
+    {
+      "id": "v03",
+      "requirement": "Controller or communications failure produces a safe stop.",
+      "status": "needs_datasheet",
+      "reason": "Requires configured Sabertooth serial timeout and firmware proof that heartbeat loss commands zero before timeout.",
+      "related_material_ids": [
+        "motor_driver",
+        "stm32_controller",
+        "companion",
+        "estop",
+        "contactor"
+      ],
+      "related_component_ids": [
+        "stm32f405",
+        "raspberry_pi",
+        "left_motor_driver",
+        "right_motor_driver",
+        "motor_contactor",
+        "emergency_stop"
+      ]
+    },
+    {
+      "id": "v04",
+      "requirement": "Obstacle sensing provides practical front and side stop coverage without unsafe blind spots.",
+      "status": "missing",
+      "reason": "Sensor locations, reflectivity behavior, caution/stop thresholds, and measured stopping distance are route-specific tests.",
+      "related_material_ids": [
+        "tof_front_left",
+        "tof_front_right",
+        "tof_side_left",
+        "tof_side_right"
+      ],
+      "related_component_ids": [
+        "front_left_tof",
+        "front_right_tof",
+        "side_left_tof",
+        "side_right_tof",
+        "stm32f405"
+      ]
+    }
+  ],
+  "safety_notes": [
+    "The 24 V battery can deliver hazardous fault current. Install the main fuse close to BAT+ and cover all exposed high-current terminals.",
+    "Use the smoke stopper only for first commissioning; remove it for validated normal operation.",
+    "Emergency stop must physically de-energize the contactor and remove motor-driver supply, not merely send software commands.",
+    "Keep fingers, clothing, and test leads clear of wheels; test first with wheels raised and payload removed.",
+    "Do not charge inside the rover or while the contactor/power harness is energized for driving.",
+    "Obstacle sensors and software stop logic are not certified personnel protection. Operate under supervision and at conservative speed until route testing is complete.",
+    "Do not operate near stairs, elevator gaps, wet floors, or discontinuities outside the stated baseline."
+  ],
+  "next_steps": [
+    "Obtain datasheets and complete the torque/current/thermal sizing worksheet before buying motors, drivers, fuses, or chassis material.",
+    "Create a mechanical drawing with payload dimensions, total mass, battery restraint, wheel hubs, and sensor fields of view.",
+    "Define AprilTag family, tag size, mounting height, spacing, lighting limits, and maximum allowed dead-reckoning distance.",
+    "Write the STM32 safety state machine first: E-stop, driver timeout, heartbeat loss, obstacle hold, stale-sensor fault, and manual recovery."
+  ]
+}

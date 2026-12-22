@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "fixture_id": "cold_mcu_nxp",
+      "class": "MCU",
+      "role": "main_mcu",
+      "taxonomy": "microcontroller",
+      "manufacturer": "NXP Semiconductors",
+      "identity_mode": "EXACT_MPN",
+      "identifier": "LPC55S16JBD100",
+      "official_source": "https://www.nxp.com/docs/en/nxp/data-sheets/LPC55S1x_LPC551x_DS.pdf",
+      "facts": {
+        "supply_voltage_min_v": {"value": 1.8, "unit": "V"},
+        "supply_voltage_max_v": {"value": 3.6, "unit": "V"},
+        "package": {"value": "HLQFP100", "unit": ""}
+      }
+    },
+    {
+      "fixture_id": "cold_regulator_adi",
+      "class": "regulator",
+      "role": "input_regulator",
+      "taxonomy": "regulator",
+      "manufacturer": "Analog Devices",
+      "identity_mode": "EXACT_MPN",
+      "identifier": "LT8609SEV#PBF",
+      "official_source": "https://www.analog.com/media/en/technical-documentation/data-sheets/lt8609s.pdf",
+      "facts": {
+        "supply_voltage_min_v": {"value": 3.0, "unit": "V"},
+        "supply_voltage_max_v": {"value": 42.0, "unit": "V"},
+        "continuous_current_a": {"value": 2.0, "unit": "A"}
+      }
+    },
+    {
+      "fixture_id": "cold_sensor_ti",
+      "class": "sensor",
+      "role": "temperature_sensor",
+      "taxonomy": "temperature_sensor",
+      "manufacturer": "Texas Instruments",
+      "identity_mode": "EXACT_MPN",
+      "identifier": "TMP117MAIDRVR",
+      "official_source": "https://www.ti.com/product/TMP117/part-details/TMP117MAIDRVR",
+      "facts": {
+        "supply_voltage_min_v": {"value": 1.8, "unit": "V"},
+        "supply_voltage_max_v": {"value": 5.5, "unit": "V"},
+        "i2c_supported": {"value": true, "unit": ""}
+      }
+    },
+    {
+      "fixture_id": "cold_power_mosfet_infineon",
+      "class": "power_semiconductor",
+      "role": "power_switch",
+      "taxonomy": "power_semiconductor",
+      "manufacturer": "Infineon Technologies",
+      "identity_mode": "ORDERING_TABLE",
+      "family": "BSC010N04LS6",
+      "identifier": "BSC010N04LS6ATMA1",
+      "official_source": "https://www.infineon.com/part/BSC010N04LS6",
+      "facts": {
+        "continuous_current_a": {"value": 285.0, "unit": "A"},
+        "package": {"value": "PG-TDSON-8", "unit": ""}
+      }
+    },
+    {
+      "fixture_id": "cold_radio_microchip",
+      "class": "radio_module",
+      "role": "ble_radio",
+      "taxonomy": "radio_module",
+      "manufacturer": "Microchip Technology",
+      "identity_mode": "ORDERING_TABLE",
+      "family": "RN4871",
+      "identifier": "RN4871-V/RM118",
+      "official_source": "https://ww1.microchip.com/downloads/aemDocuments/documents/WSG/ProductDocuments/DataSheets/RN4870-71-Bluetooth-Low-Energy-Module-DS50002489.pdf",
+      "facts": {
+        "supply_voltage_min_v": {"value": 1.9, "unit": "V"},
+        "supply_voltage_max_v": {"value": 3.6, "unit": "V"},
+        "uart_supported": {"value": true, "unit": ""}
+      }
+    },
+    {
+      "fixture_id": "cold_protection_onsemi",
+      "class": "protection",
+      "role": "esd_protection",
+      "taxonomy": "protection_device",
+      "manufacturer": "onsemi",
+      "identity_mode": "EXACT_MPN",
+      "identifier": "ESD9B5.0ST5G",
+      "official_source": "https://www.onsemi.com/pdf/datasheet/esd9b-d.pdf",
+      "facts": {
+        "package": {"value": "SOD-923-2", "unit": ""}
+      }
+    }
+  ]
+}

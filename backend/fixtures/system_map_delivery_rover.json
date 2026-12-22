@@ -1,0 +1,44 @@
+{
+  "prompt": "Build me an indoor delivery rover that can carry 20 pounds, run for two hours, avoid obstacles, travel at walking speed, and cost less than $1,000.",
+  "planning_contract": {
+    "contract_id": "delivery_rover_plan",
+    "requirements": [
+      {"id": "req_payload", "description": "Carry a payload of at least 20 pounds.", "required": true, "acceptance_evidence": "Payload test with 20 lb load."},
+      {"id": "req_runtime", "description": "Operate continuously for at least two hours.", "required": true, "acceptance_evidence": "Timed runtime test reaches 2 hours."},
+      {"id": "req_indoor", "description": "Operate safely on indoor floors.", "required": true, "acceptance_evidence": "Indoor mobility test."},
+      {"id": "req_budget", "description": "Keep total build cost less than $1,000.", "required": true, "acceptance_evidence": "BOM total remains below $1,000."},
+      {"id": "req_speed", "description": "Travel at approximately walking speed.", "required": true, "acceptance_evidence": "Measured speed remains within configured limit."},
+      {"id": "req_obstacle", "description": "Detect and avoid indoor obstacles.", "required": true, "acceptance_evidence": "Obstacle course test."},
+      {"id": "req_safe_stop", "description": "Stop safely during a fault or emergency-stop activation.", "required": true, "acceptance_evidence": "E-stop removes motor drive and software enters safe state."}
+    ],
+    "relationships": [],
+    "constraints": [],
+    "verification_targets": [],
+    "open_questions": []
+  },
+  "architecture": {
+    "title": "Indoor delivery rover",
+    "summary": "A walking-speed indoor rover with differential drive, obstacle ranging, battery monitoring, and a hardwired emergency stop.",
+    "components": [
+      {"id": "chassis", "label": "Load-bearing chassis", "type": "Mechanical Structure", "layer": "mechanical", "role": "Supports the 20-pound payload and all subsystems.", "requirement_ids": ["req_payload", "req_indoor"]},
+      {"id": "drive_wheels", "label": "Indoor drive wheels", "type": "Wheel Assembly", "layer": "mechanical", "role": "Provides traction and defines odometry wheel diameter.", "requirement_ids": ["req_indoor", "req_speed"]},
+      {"id": "drive_motors", "label": "Geared drive motors", "type": "Actuator", "layer": "electrical", "role": "Moves the loaded rover at walking speed.", "requirement_ids": ["req_payload", "req_speed"]},
+      {"id": "main_battery", "label": "Main battery pack", "type": "Power Source", "layer": "power", "role": "Stores enough energy for the two-hour runtime.", "requirement_ids": ["req_runtime", "req_budget"]},
+      {"id": "emergency_stop", "label": "Emergency-stop cutoff", "type": "Power Distribution", "layer": "power", "role": "Interrupts motor power independently of software.", "requirement_ids": ["req_safe_stop"]},
+      {"id": "main_controller", "label": "Main motion controller", "type": "Controller", "layer": "control", "role": "Runs motor, navigation, sensing, and safety software.", "requirement_ids": ["req_speed", "req_obstacle", "req_safe_stop"]},
+      {"id": "motor_driver", "label": "Dual motor driver", "type": "Driver", "layer": "power", "role": "Supplies continuous and stall current to both drive motors.", "requirement_ids": ["req_payload", "req_speed"]},
+      {"id": "wheel_encoders", "label": "Wheel encoders", "type": "Sensor", "layer": "sensor", "role": "Measures wheel motion for closed-loop speed and odometry.", "requirement_ids": ["req_speed"]},
+      {"id": "range_sensor", "label": "Front distance sensor", "type": "Sensor", "layer": "sensor", "role": "Measures obstacle range in the rover path.", "requirement_ids": ["req_obstacle"]},
+      {"id": "battery_monitor", "label": "Battery monitor", "type": "Sensor", "layer": "sensor", "role": "Measures pack voltage and current for runtime and fault handling.", "requirement_ids": ["req_runtime", "req_safe_stop"]}
+    ],
+    "connections": [
+      {"id": "battery_to_estop", "from": "main_battery", "to": "emergency_stop", "classification": "positive_power", "label": "Fused battery power", "requirement_ids": ["req_safe_stop"]},
+      {"id": "estop_to_driver", "from": "emergency_stop", "to": "motor_driver", "classification": "positive_power", "label": "Switched motor power", "requirement_ids": ["req_safe_stop"]},
+      {"id": "driver_to_motor", "from": "motor_driver", "to": "drive_motors", "classification": "control", "label": "Motor outputs", "requirement_ids": ["req_speed"]},
+      {"id": "controller_to_driver", "from": "main_controller", "to": "motor_driver", "classification": "control", "label": "PWM and direction", "requirement_ids": ["req_speed"]},
+      {"id": "encoder_to_controller", "from": "wheel_encoders", "to": "main_controller", "classification": "signal", "label": "Encoder channels", "requirement_ids": ["req_speed"]},
+      {"id": "range_to_controller", "from": "range_sensor", "to": "main_controller", "classification": "data", "label": "Range data", "requirement_ids": ["req_obstacle"]},
+      {"id": "monitor_to_controller", "from": "battery_monitor", "to": "main_controller", "classification": "data", "label": "Battery telemetry", "requirement_ids": ["req_runtime", "req_safe_stop"]}
+    ]
+  }
+}

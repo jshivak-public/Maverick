@@ -1,0 +1,309 @@
+--- a/backend/architecture/service.py
++++ b/backend/architecture/service.py
+@@ -1670,7 +1670,11 @@
+     ])
+ 
+ def text_is_propeller_or_mechanical_load(text):
+-    text = str(text or "").lower()
++    # IDs and BOM references are commonly snake_case (propeller_set) while
++    # generated labels may use spaces or hyphens. Normalize separators before
++    # applying object-identity rules so a passive propeller cannot inherit a
++    # stale actuator role merely because its strongest evidence is an ID.
++    text = re.sub(r"[_-]+", " ", str(text or "").lower())
+ 
+     return bool(re.search(
+         r"\b(propeller|propellers|props|prop|rotor\s+blade|fan\s+blade|folding\s+prop)\b",
+@@ -2069,6 +2073,23 @@
+ 
+ 
+ def component_kind(component):
++    # Concrete passive mechanical identity must override a stale generated
++    # canonical actuator/load role.  Models sometimes label a propeller set as
++    # an Actuator because it produces thrust, but the motor is the actuator and
++    # the propeller is a passive mechanical load.  Trusting the stale role here
++    # causes the driver validator to demand an electrical power stage for a
++    # propeller and prevents the mechanical-coupling completer from running.
++    stable_identity = text_blob(
++        component.get("id"),
++        component.get("label"),
++        component.get("name"),
++        component.get("part_id"),
++        component.get("exact_part"),
++        component.get("model"),
++    )
++    if text_is_propeller_or_mechanical_load(stable_identity):
++        return "mechanical_load"
++
+     canonical_role = str(component.get("canonical_role") or "").strip().lower()
+     if canonical_role == "safety_device":
+         capabilities = {
+@@ -8979,7 +9000,15 @@
+         cid = component.get("id")
+         kind = component_kind(component)
+ 
+-        if component_requires_driver_path(component) and not component_is_self_contained_powered_module(component):
++        # Passive mechanical loads (propellers, wheels, belts, gears, etc.)
++        # are driven through a mechanical coupling to an actuator.  They must
++        # never be sent through the electrical load-driver rule even when a
++        # model supplied a stale canonical_role=actuator/load.
++        if (
++            kind != "mechanical_load"
++            and component_requires_driver_path(component)
++            and not component_is_self_contained_powered_module(component)
++        ):
+             if not load_has_driver_output_path(architecture, cid):
+                 issues.append(
+                     f"Load driver path missing: {component.get('label') or cid} should connect to a properly rated driver/power stage unless it is an explicitly self-contained powered module."
+@@ -13498,10 +13527,39 @@
+         return True
+     if component.get("self_contained_powered_module") is True:
+         return True
+-    return has_any(component_text(component), [
++
++    identity = component_text(component)
++    if has_any(identity, [
+         "self contained", "self-contained", "standalone", "powered module",
+         "integrated driver", "built-in driver", "built in driver", "active module",
+-    ])
++    ]):
++        return True
++
++    # A three-terminal recovery/lost-model beeper with explicit operating
++    # supply, return, and logic/control is an active module, not a raw piezo
++    # load.  This remains conservative: a two-terminal passive buzzer will not
++    # satisfy the signature and still requires a qualified driver path.
++    normalized_pins = {
++        re.sub(r"[^A-Z0-9]+", "", str(pin or "").upper())
++        for pin in as_list(component.get("pins"))
++        if not isinstance(pin, dict)
++    }
++    typed_pin_text = " ".join(
++        str(interface.get("pin") or interface.get("name") or interface.get("signal_role") or "")
++        for interface in as_list(component.get("typed_interfaces"))
++        if isinstance(interface, dict)
++    ).upper()
++    terminal_text = " ".join(sorted(normalized_pins)) + " " + typed_pin_text
++    has_supply = bool(re.search(r"\b(?:3V3|5V|9V|12V|24V|VIN|VCC|VDD|VBAT|POWER|PWR)\b", terminal_text))
++    has_return = bool(re.search(r"\b(?:GND|GROUND|0V|VSS)\b", terminal_text))
++    has_control = bool(re.search(r"\b(?:BUZ(?:Z)?|BZ|BEEP|CTRL|CONTROL|SIGNAL|ENABLE|EN)(?:NEG|POS)?\b", terminal_text))
++    recovery_identity = bool(re.search(
++        r"\b(?:lost[ -]?model|recovery|finder|self[ -]?powered)\b[^.;,]{0,60}\b(?:buzzer|beeper)\b|"
++        r"\b(?:active buzzer|powered beeper|buzzer module|beeper module)\b",
++        identity,
++        flags=re.IGNORECASE,
++    ))
++    return bool(recovery_identity and has_supply and has_return and has_control)
+ 
+ 
+ def component_is_passive_contact(component):
+--- a/backend/architecture/peripheral_defaults.py
++++ b/backend/architecture/peripheral_defaults.py
+@@ -2145,8 +2145,18 @@
+     pins = {_normalized_pin(pin) for pin in _pin_values(component)}
+     has_supply = bool(pins & {"3V3", "4V5", "5V", "9V", "12V", "24V", "VIN", "VCC", "VDD", "VBAT", "POWER", "PWR"})
+     has_ground = bool(pins & {"GND", "GROUND", "0V", "VSS"})
+-    has_control = bool(pins & {"EN", "ENABLE", "CTRL", "CONTROL", "SIGNAL", "BEEP", "BUZZ", "SA", "TRAMP"})
+-    module_identity = bool(re.search(r"\b(?:module|board|finder|controller|driver|amplifier|active buzzer|powered beeper)\b", identity))
++    # Low-side beeper inputs are commonly named BUZ-, BZ-, or BEEP-.  The
++    # normalized pin helper turns those into BUZNEG/BZNEG/BEEPNEG, so use a
++    # bounded pattern rather than an exact-token set.
++    has_control = bool(
++        pins & {"EN", "ENABLE", "CTRL", "CONTROL", "SIGNAL", "BEEP", "BUZZ", "SA", "TRAMP"}
++        or any(re.fullmatch(r"(?:BUZ(?:Z)?|BZ|BEEP|CTRL|CONTROL|SIGNAL|ENABLE|EN)(?:NEG|POS)?", pin) for pin in pins)
++    )
++    module_identity = bool(re.search(
++        r"\b(?:module|board|finder|controller|driver|amplifier|active buzzer|powered beeper|"
++        r"lost[ -]?model buzzer|lost[ -]?model beeper|recovery buzzer|recovery beeper|buzzer module|beeper module)\b",
++        identity,
++    ))
+     if has_supply and has_ground and has_control and module_identity:
+         component["self_contained_powered_module"] = True
+         component["integrated_driver"] = True
+--- a/backend/architecture/interface_semantics.py
++++ b/backend/architecture/interface_semantics.py
+@@ -360,11 +360,47 @@
+     return _coerce_role(component_or_role)
+ 
+ 
++def _is_passive_mechanical_load_identity(component: Mapping[str, Any]) -> bool:
++    """Recognize passive moving hardware that is mechanically, not electrically, driven.
++
++    Generated models occasionally assign ``canonical_role=actuator`` to a
++    propeller or wheel because it contributes to motion.  The physical actuator
++    is the motor/servo; the propeller, wheel, belt, gear, or linkage is a passive
++    mechanical load.  Stable object identity is authoritative over that stale
++    role, while motor/driver identities are explicitly excluded.
++    """
++    identity = _token(" ".join(
++        str(component.get(key) or "")
++        for key in (
++            "id", "label", "name", "part_id", "exact_part", "model",
++            "normalized_category", "category", "type", "kind",
++        )
++    ))
++    if re.search(r"\b(?:motor|servo|actuator|driver|esc|electronic speed controller)\b", identity):
++        # A category such as "Actuator" is not object identity.  Remove that
++        # generic token and re-evaluate the concrete name/ID below.
++        concrete = _token(" ".join(
++            str(component.get(key) or "")
++            for key in ("id", "label", "name", "part_id", "exact_part", "model")
++        ))
++        if re.search(r"\b(?:motor|servo|driver|esc|electronic speed controller)\b", concrete):
++            return False
++        identity = concrete
++    return bool(re.search(
++        r"\b(?:propeller(?:s)?|props?|rotor blade(?:s)?|fan blade(?:s)?|"
++        r"wheel(?:s)?|tire(?:s)?|pulley|pulleys|gear(?:s)?|belt(?:s)?|"
++        r"chain(?:s)?|linkage(?:s)?|mechanical load)\b",
++        identity,
++    ))
++
++
+ def component_requires_driver_path(
+     component_or_role: Union[Mapping[str, Any], CanonicalComponentRole, str, None],
+ ) -> bool:
+-    """Only actual actuators, motors, and loads need driver paths."""
++    """Only actual electrical actuators, motors, and loads need driver paths."""
+ 
++    if isinstance(component_or_role, Mapping) and _is_passive_mechanical_load_identity(component_or_role):
++        return False
+     return normalize_component_role(component_or_role) in DRIVER_PATH_REQUIRED_ROLES
+ 
+ 
+--- a/backend/test_first_pass_zero_blocker_contract.py
++++ b/backend/test_first_pass_zero_blocker_contract.py
+@@ -115,3 +115,105 @@
+     prepared = service.preprocess_architecture_for_validation(deepcopy(architecture))
+     assert not any(edge.get("wire_kind") == "mechanical" for edge in prepared.get("connections", []))
+     assert any("Mechanical path missing" in issue for issue in service.validate_role_paths(prepared))
++
++
++def test_stale_actuator_role_on_brand_named_propeller_is_normalized_to_mechanical_load():
++    architecture = {
++        "synthesis_mode": "model_authored",
++        "topology_author": "maverick_generation_model",
++        "components": [
++            {
++                "id": "motor_bank",
++                "label": "Four 2207 brushless motors",
++                "type": "Actuator",
++                "category": "Actuator",
++                "canonical_role": "motor",
++                "role": "Four-motor propulsion bank",
++                "quantity": 4,
++                "part_id": "motor_part",
++            },
++            {
++                "id": "propeller_set",
++                "label": "proposed/unverified: Gemfan Hurricane 51466 set",
++                "type": "Actuator",
++                "category": "Actuator",
++                "canonical_role": "actuator",
++                "role": "Passive thrust-producing propeller set",
++                "quantity": 4,
++                "part_id": "propeller_part",
++            },
++        ],
++        "connections": [],
++        "workflow_steps": [],
++    }
++
++    prepared = service.preprocess_architecture_for_validation(deepcopy(architecture))
++    propeller = next(item for item in prepared["components"] if item.get("id") == "propeller_set")
++    assert service.component_kind(propeller) == "mechanical_load"
++    assert propeller.get("type") == "Mechanical Load"
++    assert any(
++        edge.get("wire_kind") == "mechanical"
++        and {edge.get("from"), edge.get("to")} == {"motor_bank", "propeller_set"}
++        for edge in prepared.get("connections", [])
++    )
++    role_text = "\n".join(service.validate_role_paths(prepared))
++    assert "Gemfan Hurricane 51466" not in role_text
++
++
++def test_lost_model_buzzer_with_supply_return_and_buz_minus_is_active_module():
++    architecture = {
++        "synthesis_mode": "model_authored",
++        "topology_author": "maverick_generation_model",
++        "components": [
++            {
++                "id": "flight_controller",
++                "label": "STM32F405 flight controller",
++                "type": "Controller",
++                "role": "Flight controller with 5 V rail and buzzer output",
++                "pins": ["5V", "GND", "BUZ-"],
++            },
++            {
++                "id": "lost_model_buzzer",
++                "label": "Lost-model buzzer",
++                "type": "Actuator",
++                "category": "Actuator",
++                "canonical_role": "actuator",
++                "role": "Lost-model recovery beeper",
++                "pins": ["5V", "GND", "BUZ-"],
++                "interfaces": ["buzzer control"],
++            },
++        ],
++        "connections": [
++            {"id": "buzzer_5v", "from": "flight_controller", "to": "lost_model_buzzer", "from_pin": "5V", "to_pin": "5V", "wire_kind": "power", "label": "5V"},
++            {"id": "buzzer_gnd", "from": "flight_controller", "to": "lost_model_buzzer", "from_pin": "GND", "to_pin": "GND", "wire_kind": "power", "label": "GND"},
++            {"id": "buzzer_control", "from": "flight_controller", "to": "lost_model_buzzer", "from_pin": "BUZ-", "to_pin": "BUZ-", "wire_kind": "data", "label": "BUZZER_CONTROL"},
++        ],
++        "workflow_steps": [],
++    }
++
++    prepared = service.preprocess_architecture_for_validation(deepcopy(architecture))
++    buzzer = next(item for item in prepared["components"] if item.get("id") == "lost_model_buzzer")
++    assert buzzer.get("self_contained_powered_module") is True
++    assert service.component_is_self_contained_powered_module(buzzer) is True
++    role_text = "\n".join(service.validate_role_paths(prepared))
++    assert "Lost-model buzzer" not in role_text
++
++
++def test_two_terminal_raw_lost_model_piezo_still_requires_driver():
++    architecture = {
++        "components": [
++            {"id": "controller", "label": "MCU", "type": "Controller", "pins": ["GPIO"]},
++            {
++                "id": "raw_buzzer",
++                "label": "Lost-model passive piezo buzzer",
++                "type": "Actuator",
++                "canonical_role": "actuator",
++                "pins": ["+", "-"],
++            },
++        ],
++        "connections": [
++            {"id": "gpio", "from": "controller", "to": "raw_buzzer", "wire_kind": "data", "label": "GPIO"},
++        ],
++    }
++    role_text = "\n".join(service.validate_role_paths(architecture))
++    assert "Load driver path missing: Lost-model passive piezo buzzer" in role_text
+--- a/backend/test_interface_semantics.py
++++ b/backend/test_interface_semantics.py
+@@ -432,3 +432,26 @@
+         },
+     )
+     assert "SIGNAL.TYPE_INCOMPATIBLE" not in _ids(issues)
++
++
++def test_propeller_with_stale_actuator_role_does_not_require_electrical_driver():
++    propeller = {
++        "id": "propeller_set",
++        "label": "proposed/unverified: Gemfan Hurricane 51466 set",
++        "type": "Actuator",
++        "category": "Actuator",
++        "canonical_role": "actuator",
++        "part_id": "propeller_part",
++    }
++    assert not component_requires_driver_path(propeller)
++
++
++def test_motor_with_propeller_context_still_requires_driver():
++    motor = {
++        "id": "motor_1",
++        "label": "2207 brushless motor",
++        "type": "Actuator",
++        "canonical_role": "motor",
++        "role": "Drives the propeller",
++    }
++    assert component_requires_driver_path(motor)

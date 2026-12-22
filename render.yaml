@@ -1,0 +1,93 @@
+services:
+  - type: web
+    name: maverick-private-demo
+    runtime: docker
+    plan: starter
+    region: ohio
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: MAVERICK_ENV
+        value: production
+      - key: MAVERICK_DEMO_MODE
+        value: "true"
+      - key: MAVERICK_SESSION_SECRET
+        generateValue: true
+      - key: MAVERICK_DEMO_ACCESS_CODE_HASHES
+        sync: false
+      - key: MAVERICK_TRUSTED_HOSTS
+        value: .onrender.com,maverickeda.com,www.maverickeda.com
+      - key: MAVERICK_TRUSTED_PROXY_COUNT
+        value: "1"
+      - key: MAVERICK_GUNICORN_WORKERS
+        value: "1"
+      - key: MAVERICK_GUNICORN_THREADS
+        value: "4"
+      - key: MAVERICK_GUNICORN_TIMEOUT_SECONDS
+        value: "1200"
+      - key: VIRTUAL_PROTOTYPE_ENABLE_SPECIALIST_AUDITORS
+        value: "true"
+      - key: VIRTUAL_PROTOTYPE_SPECIALIST_AUDITOR_COUNT
+        value: "3"
+      - key: VIRTUAL_PROTOTYPE_MIN_SUCCESSFUL_AUDITORS
+        value: "2"
+      - key: VIRTUAL_PROTOTYPE_MAX_REPAIR_CYCLES
+        value: "2"
+      - key: VIRTUAL_PROTOTYPE_MAX_RELEASE_REVIEWS
+        value: "2"
+      - key: VIRTUAL_PROTOTYPE_FAST_MODE
+        value: "false"
+      - key: VIRTUAL_PROTOTYPE_PLAN_REASONING_EFFORT
+        value: medium
+      - key: VIRTUAL_PROTOTYPE_GENERATION_REASONING_EFFORT
+        value: medium
+      - key: VIRTUAL_PROTOTYPE_AUDIT_REASONING_EFFORT
+        value: medium
+      - key: VIRTUAL_PROTOTYPE_REVIEW_REASONING_EFFORT
+        value: medium
+      - key: VIRTUAL_PROTOTYPE_REPAIR_REASONING_EFFORT
+        value: medium
+      - key: VIRTUAL_PROTOTYPE_PLAN_MAX_TOKENS
+        value: "14000"
+      - key: VIRTUAL_PROTOTYPE_MAX_TOKENS
+        value: "26000"
+      - key: VIRTUAL_PROTOTYPE_AUDITOR_MAX_TOKENS
+        value: "12000"
+      - key: VIRTUAL_PROTOTYPE_REPAIR_MAX_TOKENS
+        value: "28000"
+      - key: VIRTUAL_PROTOTYPE_REVIEW_MAX_TOKENS
+        value: "10000"
+      - key: VIRTUAL_PROTOTYPE_RECOVERY_MAX_TOKENS
+        value: "24000"
+      - key: VIRTUAL_PROTOTYPE_PLAN_RETRY_MAX_TOKENS
+        value: "20000"
+      - key: VIRTUAL_PROTOTYPE_RETRY_MAX_TOKENS
+        value: "30000"
+      - key: VIRTUAL_PROTOTYPE_AUDITOR_RETRY_MAX_TOKENS
+        value: "18000"
+      - key: VIRTUAL_PROTOTYPE_REPAIR_RETRY_MAX_TOKENS
+        value: "30000"
+      - key: VIRTUAL_PROTOTYPE_REVIEW_RETRY_MAX_TOKENS
+        value: "16000"
+      - key: MAVERICK_ALLOW_IN_MEMORY_RATE_LIMITS
+        value: "true"
+      - key: RATELIMIT_STORAGE_URI
+        value: memory://
+      - key: AZURE_OPENAI_BASE_URL
+        sync: false
+      - key: AZURE_OPENAI_MODEL
+        sync: false
+      - key: AZURE_OPENAI_VIRTUAL_PROTOTYPE_MODEL
+        sync: false
+      - key: AZURE_OPENAI_AUDITOR_MODEL
+        sync: false
+      - key: AZURE_OPENAI_VIRTUAL_PROTOTYPE_MAX_OUTPUT_TOKENS
+        value: "30000"
+      - key: AZURE_OPENAI_API_KEY
+        sync: false
+      - key: DIGIKEY_CLIENT_ID
+        sync: false
+      - key: DIGIKEY_CLIENT_SECRET
+        sync: false
+      - key: MOUSER_API_KEY
+        sync: false

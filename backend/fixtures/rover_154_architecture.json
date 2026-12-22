@@ -1,0 +1,1836 @@
+{
+  "title": "Indoor delivery rover for 20-pound payload transport",
+  "summary": "User requested indoor delivery rover; implemented as a 24 V differential-drive rover with 2D LiDAR avoidance, a 20 lb tray payload, and a 24 V 20 Ah battery target.",
+  "difficulty": "Advanced beginner",
+  "estimated_build_time": "20-30 hours",
+  "assumptions": [
+    "Indoor level floors with low thresholds; no stairs, ramps above 5 degrees, rain, or public-road operation.",
+    "The rover plus payload is limited to approximately 45 kg total rolling mass.",
+    "ECO-WORTHY battery continuous-discharge rating must be confirmed as at least 25 A before purchase.",
+    "Two 120 W geared motors are assumed sufficient for low-speed indoor travel; verify loaded traction and thermal performance.",
+    "Obstacle avoidance means stopping and rerouting around LiDAR-visible obstacles, not certified human-safe autonomous operation.",
+    "Estimated average drive power is below 170 W, giving 2+ hours from approximately 480 Wh nominal battery energy with reserve."
+  ],
+  "materials": [
+    {
+      "id": "battery",
+      "name": "24 V 20 Ah LiFePO4 battery",
+      "category": "Power Source",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "ECO-WORTHY 24V 20Ah LiFePO4 Battery with built-in BMS",
+      "why": "Provides the rover traction-energy source.",
+      "notes": "Confirm a continuous discharge rating of at least 25 A and use its supplied charging connector only with its specified charger."
+    },
+    {
+      "id": "main_fuse",
+      "name": "30 A automotive MIDI fuse and holder",
+      "category": "Protection",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Blue Sea Systems 7720 MIDI/AMI Fuse Block with Blue Sea Systems 5243 30A MIDI Fuse",
+      "why": "Protects the battery harness against a short circuit.",
+      "notes": "Mount within 150 mm of battery positive."
+    },
+    {
+      "id": "emergency_stop",
+      "name": "latching emergency-stop switch",
+      "category": "Safety",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Schneider Electric XB4BS8442 40 mm twist-release mushroom emergency stop",
+      "why": "Removes protected battery power from the motor driver and logic converter.",
+      "notes": "Use the normally-closed contact in series with the protected positive rail."
+    },
+    {
+      "id": "power_distribution",
+      "name": "24 V distribution block",
+      "category": "Power Distribution",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Blue Sea Systems 2301 Common Source ST Blade Fuse Block",
+      "why": "Splits protected 24 V power into motor-driver and buck-converter branches.",
+      "notes": "Use a 25 A branch fuse for motor driver and 5 A branch fuse for the buck converter."
+    },
+    {
+      "id": "buck_converter",
+      "name": "24 V to 5 V 10 A buck converter",
+      "category": "Regulator",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "DROK 6-32V to 5V 10A 50W DC-DC Buck Converter",
+      "why": "Creates the regulated 5 V logic rail.",
+      "notes": "Set and verify output at 5.10 V before attaching logic boards."
+    },
+    {
+      "id": "computer",
+      "name": "Raspberry Pi 5 4 GB",
+      "category": "Computer",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Raspberry Pi 5 Model B 4GB",
+      "why": "Runs LiDAR processing, obstacle avoidance, and high-level delivery behavior.",
+      "notes": "Use active cooling; Pi GPIO UART is 3.3 V logic."
+    },
+    {
+      "id": "pi_cooler",
+      "name": "Raspberry Pi active cooler",
+      "category": "Thermal support",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Raspberry Pi Active Cooler for Raspberry Pi 5",
+      "why": "Prevents thermal throttling during continuous LiDAR processing.",
+      "notes": "Fits the Pi 5 fan header."
+    },
+    {
+      "id": "realtime_controller",
+      "name": "real-time motor controller board",
+      "category": "Controller",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Arduino Nano Every",
+      "why": "Generates deterministic PWM and direction commands and performs immediate stop behavior.",
+      "notes": "Powered from regulated 5 V; runs 5 V GPIO."
+    },
+    {
+      "id": "level_shifter",
+      "name": "3.3 V to 5 V UART level shifter",
+      "category": "Logic Interface",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "SparkFun Level Translator Breakout - TXB0104",
+      "why": "Protects Raspberry Pi UART input from Arduino 5 V transmit levels.",
+      "notes": "Use one translator channel for each UART direction; confirm TXB0104 suitability with short point-to-point UART wires."
+    },
+    {
+      "id": "lidar",
+      "name": "2D scanning LiDAR",
+      "category": "Sensor",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Slamtec RPLIDAR A1M8-R6",
+      "why": "Measures nearby obstacles for avoidance.",
+      "notes": "Mount level, unobstructed, and above the tray edge; USB data connects to Raspberry Pi."
+    },
+    {
+      "id": "motor_driver",
+      "name": "dual brushed DC motor driver",
+      "category": "Driver",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Cytron MDDS30 Dual Channel 30A DC Motor Driver",
+      "why": "Drives two 24 V brushed gear motors from Arduino PWM and direction signals.",
+      "notes": "Use independent PWM/DIR mode; verify board switch settings and cooling airflow."
+    },
+    {
+      "id": "left_motor",
+      "name": "left 24 V geared drive motor",
+      "category": "Actuator",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "MY1020Z 24V 120W 2750RPM Brushed DC Motor",
+      "why": "Provides left-side propulsion through chain reduction.",
+      "notes": "Use with listed reduction hardware; motor current and gearing require loaded validation."
+    },
+    {
+      "id": "right_motor",
+      "name": "right 24 V geared drive motor",
+      "category": "Actuator",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "MY1020Z 24V 120W 2750RPM Brushed DC Motor",
+      "why": "Provides right-side propulsion through chain reduction.",
+      "notes": "Install as mirrored counterpart to left motor."
+    },
+    {
+      "id": "drive_hardware",
+      "name": "motor reduction and wheel hardware set",
+      "category": "Mechanical drivetrain",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "VEX Robotics 36 Tooth #25 Sprocket, 12 Tooth #25 Sprocket, #25 Chain, and 1/2 inch keyed shaft hardware",
+      "why": "Reduces motor speed and transfers torque to the drive wheels.",
+      "notes": "Select a final reduction near 5:1 and use guarded chain runs."
+    },
+    {
+      "id": "drive_wheels",
+      "name": "10 inch drive wheels",
+      "category": "Mechanical Load",
+      "quantity": 2,
+      "required": true,
+      "exact_part": "Harbor Freight 10 in. Pneumatic Tire with Steel Hub, 5/8 in. Bore",
+      "why": "Provides traction on smooth indoor floors.",
+      "notes": "Use one wheel per driven axle; maintain equal tire pressure."
+    },
+    {
+      "id": "casters",
+      "name": "rear swivel casters",
+      "category": "Mechanical Load",
+      "quantity": 2,
+      "required": true,
+      "exact_part": "Shepherd 9799 3 in. Swivel Plate Caster",
+      "why": "Supports a stable four-point rover chassis.",
+      "notes": "Mount at rear corners and keep floor clearance consistent."
+    },
+    {
+      "id": "chassis",
+      "name": "aluminum rover chassis and payload tray",
+      "category": "Mechanical Structure",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "MakerBeamXL 15x15 mm Aluminum Profile 600 mm Kit with 3 mm aluminum payload plate",
+      "why": "Provides a rigid frame and tray for 20 lb delivery payload.",
+      "notes": "Build approximately 600 x 450 mm footprint; add low side rails to the tray."
+    },
+    {
+      "id": "start_button",
+      "name": "momentary start button",
+      "category": "Human Interface",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "Adafruit 1009 Momentary Push Button Switch 16 mm",
+      "why": "Lets an operator start a configured delivery run locally.",
+      "notes": "Wire to Arduino input with internal pull-up; button connects pin to ground."
+    },
+    {
+      "id": "wire_harness",
+      "name": "power and signal wiring harness materials",
+      "category": "Support",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "BNTECHGO 12 AWG silicone wire, 18 AWG silicone wire, 24 AWG stranded hookup wire, XT60H connectors, ferrules, heat-shrink, and cable glands",
+      "why": "Provides appropriately sized permanent wiring and strain relief.",
+      "notes": "Use 12 AWG for battery and motor driver, 18 AWG for 5 V logic power, and 24 AWG for signals."
+    },
+    {
+      "id": "mounting",
+      "name": "mounting hardware",
+      "category": "Support",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "M3 and M5 stainless screw, nyloc nut, washer, and standoff assortment",
+      "why": "Secures electronics, drivetrain, tray, and guards.",
+      "notes": "Use thread-locker on drivetrain fasteners; fit a nonconductive electronics mounting plate."
+    },
+    {
+      "id": "charger",
+      "name": "LiFePO4 charger",
+      "category": "Tool",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "ECO-WORTHY 29.2V 5A LiFePO4 Battery Charger",
+      "why": "Charges the selected 24 V nominal LiFePO4 pack.",
+      "notes": "External tool only; do not operate rover from charger."
+    },
+    {
+      "id": "smoke_stopper",
+      "name": "first-power-up fused test lead",
+      "category": "Safety Tool",
+      "quantity": 1,
+      "required": true,
+      "exact_part": "XT60 inline automotive blade-fuse test lead with 5A blade fuse",
+      "why": "Limits fault energy during first low-power electronics test.",
+      "notes": "Use only for initial no-motor checks, then replace with the normal 30 A fused harness."
+    }
+  ],
+  "components": [
+    {
+      "id": "battery_pack",
+      "label": "24 V LiFePO4 battery",
+      "type": "Power Source",
+      "layer": "power",
+      "role": "Main traction power source",
+      "part_id": "battery",
+      "voltage": "24 V nominal",
+      "interfaces": [
+        "BAT+",
+        "BAT-"
+      ],
+      "pins": [
+        "BAT+",
+        "BAT-"
+      ],
+      "quantity": 1,
+      "description": "Main energy source."
+    },
+    {
+      "id": "main_fuse_block",
+      "label": "30 A main fuse",
+      "type": "Passive",
+      "layer": "power",
+      "role": "Battery short-circuit protection",
+      "part_id": "main_fuse",
+      "voltage": "24 V",
+      "interfaces": [
+        "LINE",
+        "LOAD"
+      ],
+      "pins": [
+        "LINE",
+        "LOAD"
+      ],
+      "quantity": 1,
+      "description": "Series battery-positive protection."
+    },
+    {
+      "id": "estop_switch",
+      "label": "Emergency stop",
+      "type": "Passive",
+      "layer": "power",
+      "role": "Latching traction and logic power disconnect",
+      "part_id": "emergency_stop",
+      "voltage": "24 V",
+      "interfaces": [
+        "NC_COM",
+        "NC"
+      ],
+      "pins": [
+        "NC_COM",
+        "NC"
+      ],
+      "quantity": 1,
+      "description": "Normally closed series stop contact."
+    },
+    {
+      "id": "distribution_block",
+      "label": "24 V fused distribution",
+      "type": "Power Distribution",
+      "layer": "power",
+      "role": "Protected branch distribution",
+      "part_id": "power_distribution",
+      "voltage": "24 V",
+      "interfaces": [
+        "COMMON_IN",
+        "MOTOR_OUT",
+        "BUCK_OUT",
+        "GND_BUS"
+      ],
+      "pins": [
+        "COMMON_IN",
+        "MOTOR_OUT",
+        "BUCK_OUT",
+        "GND_BUS"
+      ],
+      "quantity": 1,
+      "description": "Creates fused motor and logic branches."
+    },
+    {
+      "id": "logic_buck",
+      "label": "5 V buck converter",
+      "type": "Regulator",
+      "layer": "power",
+      "role": "Logic rail regulator",
+      "part_id": "buck_converter",
+      "voltage": "24 V in, 5.1 V out",
+      "interfaces": [
+        "VIN+",
+        "VIN-",
+        "VOUT+",
+        "VOUT-"
+      ],
+      "pins": [
+        "VIN+",
+        "VIN-",
+        "VOUT+",
+        "VOUT-"
+      ],
+      "quantity": 1,
+      "description": "Regulated logic power source."
+    },
+    {
+      "id": "raspberry_pi",
+      "label": "Raspberry Pi 5",
+      "type": "Computer",
+      "layer": "compute",
+      "role": "Central obstacle-avoidance computer",
+      "part_id": "computer",
+      "voltage": "5 V",
+      "interfaces": [
+        "USB_HOST",
+        "UART_TXD0",
+        "UART_RXD0",
+        "5V",
+        "GND"
+      ],
+      "pins": [
+        "USB-A",
+        "GPIO14 TXD0",
+        "GPIO15 RXD0",
+        "5V",
+        "GND"
+      ],
+      "quantity": 1,
+      "description": "Processes LiDAR scans and sends velocity commands."
+    },
+    {
+      "id": "arduino_nano",
+      "label": "Arduino Nano Every",
+      "type": "Controller",
+      "layer": "compute",
+      "role": "Real-time motor and stop controller",
+      "part_id": "realtime_controller",
+      "voltage": "5 V",
+      "interfaces": [
+        "UART_TX",
+        "UART_RX",
+        "PWM_L",
+        "DIR_L",
+        "PWM_R",
+        "DIR_R",
+        "START_IN",
+        "5V",
+        "GND"
+      ],
+      "pins": [
+        "TX1",
+        "RX0",
+        "D5",
+        "D4",
+        "D6",
+        "D7",
+        "D2",
+        "5V",
+        "GND"
+      ],
+      "quantity": 1,
+      "description": "Commands driver and stops on command timeout."
+    },
+    {
+      "id": "uart_shifter",
+      "label": "UART level translator",
+      "type": "Communication",
+      "layer": "communication",
+      "role": "3.3 V/5 V UART translation",
+      "part_id": "level_shifter",
+      "voltage": "3.3 V and 5 V",
+      "interfaces": [
+        "VCCA",
+        "VCCB",
+        "GND",
+        "A1",
+        "B1",
+        "A2",
+        "B2"
+      ],
+      "pins": [
+        "VCCA",
+        "VCCB",
+        "GND",
+        "A1",
+        "B1",
+        "A2",
+        "B2"
+      ],
+      "quantity": 1,
+      "description": "Translates UART between Pi and Arduino."
+    },
+    {
+      "id": "rplidar",
+      "label": "RPLIDAR A1",
+      "type": "Sensor",
+      "layer": "sensor",
+      "role": "Obstacle range scanner",
+      "part_id": "lidar",
+      "voltage": "5 V via USB",
+      "interfaces": [
+        "USB"
+      ],
+      "pins": [
+        "USB"
+      ],
+      "quantity": 1,
+      "description": "2D obstacle scan source."
+    },
+    {
+      "id": "motor_driver_board",
+      "label": "Cytron MDDS30",
+      "type": "Driver",
+      "layer": "actuator",
+      "role": "Dual 24 V motor power stage",
+      "part_id": "motor_driver",
+      "voltage": "7-35 V motor supply, 5 V logic",
+      "interfaces": [
+        "VMOTOR+",
+        "GND",
+        "PWM1",
+        "DIR1",
+        "PWM2",
+        "DIR2",
+        "M1A",
+        "M1B",
+        "M2A",
+        "M2B"
+      ],
+      "pins": [
+        "VMOTOR+",
+        "GND",
+        "PWM1",
+        "DIR1",
+        "PWM2",
+        "DIR2",
+        "M1A",
+        "M1B",
+        "M2A",
+        "M2B"
+      ],
+      "quantity": 1,
+      "description": "Independent dual-channel brushed motor driver."
+    },
+    {
+      "id": "left_drive_motor",
+      "label": "Left drive motor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Left propulsion motor",
+      "part_id": "left_motor",
+      "voltage": "24 V",
+      "interfaces": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "quantity": 1,
+      "description": "Left brushed DC drive motor."
+    },
+    {
+      "id": "right_drive_motor",
+      "label": "Right drive motor",
+      "type": "Actuator",
+      "layer": "actuator",
+      "role": "Right propulsion motor",
+      "part_id": "right_motor",
+      "voltage": "24 V",
+      "interfaces": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "pins": [
+        "M+",
+        "M-",
+        "SHAFT"
+      ],
+      "quantity": 1,
+      "description": "Right brushed DC drive motor."
+    },
+    {
+      "id": "start_button_input",
+      "label": "Start button",
+      "type": "Other",
+      "layer": "compute",
+      "role": "Local operator start input",
+      "part_id": "start_button",
+      "voltage": "GPIO contact only",
+      "interfaces": [
+        "NO",
+        "COM"
+      ],
+      "pins": [
+        "NO",
+        "COM"
+      ],
+      "quantity": 1,
+      "description": "Momentary dry-contact start command."
+    },
+    {
+      "id": "rover_chassis",
+      "label": "Rover chassis and tray",
+      "type": "Mechanical Structure",
+      "layer": "mechanical",
+      "role": "Carries payload, electronics, and drivetrain",
+      "part_id": "chassis",
+      "voltage": "N/A",
+      "interfaces": [
+        "TRAY",
+        "MOTOR_MOUNTS",
+        "ELECTRONICS_DECK",
+        "WHEEL_MOUNTS",
+        "CASTER_MOUNTS"
+      ],
+      "pins": [
+        "TRAY",
+        "MOTOR_MOUNTS",
+        "ELECTRONICS_DECK",
+        "WHEEL_MOUNTS",
+        "CASTER_MOUNTS"
+      ],
+      "quantity": 1,
+      "description": "600 x 450 mm aluminum mobile structure."
+    },
+    {
+      "id": "drive_wheel_set",
+      "label": "Drive wheel pair",
+      "type": "Mechanical Load",
+      "layer": "mechanical",
+      "role": "Traction output",
+      "part_id": "drive_wheels",
+      "voltage": "N/A",
+      "interfaces": [
+        "LEFT_AXLE",
+        "RIGHT_AXLE"
+      ],
+      "pins": [
+        "LEFT_AXLE",
+        "RIGHT_AXLE"
+      ],
+      "quantity": 2,
+      "description": "Passive driven wheels."
+    },
+    {
+      "id": "caster_set",
+      "label": "Rear caster pair",
+      "type": "Mechanical Load",
+      "layer": "mechanical",
+      "role": "Chassis support",
+      "part_id": "casters",
+      "voltage": "N/A",
+      "interfaces": [
+        "MOUNT"
+      ],
+      "pins": [
+        "MOUNT"
+      ],
+      "quantity": 2,
+      "description": "Passive rear support wheels."
+    }
+  ],
+  "connections": [
+    {
+      "id": "c01",
+      "from": "battery_pack",
+      "to": "main_fuse_block",
+      "label": "VBAT_RAW",
+      "interface": "battery positive to fuse line",
+      "wire_kind": "power",
+      "from_pin": "BAT+",
+      "to_pin": "LINE",
+      "wire": "12 AWG red, VBAT_RAW",
+      "description": "Battery positive enters main fuse.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "24 V battery protection path.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c02",
+      "from": "main_fuse_block",
+      "to": "estop_switch",
+      "label": "VBAT_FUSED",
+      "interface": "fuse load to NC common",
+      "wire_kind": "power",
+      "from_pin": "LOAD",
+      "to_pin": "NC_COM",
+      "wire": "12 AWG red, VBAT_FUSED",
+      "description": "Fused positive enters emergency stop.",
+      "kind": "safety",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "NC contact is series disconnect.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c03",
+      "from": "estop_switch",
+      "to": "distribution_block",
+      "label": "VBAT_PROTECTED",
+      "interface": "NC contact to common input",
+      "wire_kind": "power",
+      "from_pin": "NC",
+      "to_pin": "COMMON_IN",
+      "wire": "12 AWG red, VBAT_PROTECTED",
+      "description": "E-stop output supplies distribution.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Protected 24 V rail.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c04",
+      "from": "battery_pack",
+      "to": "distribution_block",
+      "label": "GND_COMMON",
+      "interface": "battery negative to ground bus",
+      "wire_kind": "power",
+      "from_pin": "BAT-",
+      "to_pin": "GND_BUS",
+      "wire": "12 AWG black, GND_COMMON",
+      "description": "Common battery return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Shared system return.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c05",
+      "from": "distribution_block",
+      "to": "motor_driver_board",
+      "label": "24V_MOTOR_FUSED",
+      "interface": "motor branch positive",
+      "wire_kind": "power",
+      "from_pin": "MOTOR_OUT",
+      "to_pin": "VMOTOR+",
+      "wire": "12 AWG red, 24V_MOTOR_FUSED",
+      "description": "Fused 24 V motor-driver supply.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "MDDS30 accepts 7-35 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c06",
+      "from": "distribution_block",
+      "to": "motor_driver_board",
+      "label": "GND_COMMON",
+      "interface": "ground return",
+      "wire_kind": "power",
+      "from_pin": "GND_BUS",
+      "to_pin": "GND",
+      "wire": "12 AWG black, GND_COMMON",
+      "description": "Motor-driver return and logic reference.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Common return required.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c07",
+      "from": "distribution_block",
+      "to": "logic_buck",
+      "label": "24V_LOGIC_FUSED",
+      "interface": "buck input positive",
+      "wire_kind": "power",
+      "from_pin": "BUCK_OUT",
+      "to_pin": "VIN+",
+      "wire": "18 AWG red, 24V_LOGIC_FUSED",
+      "description": "Fused logic converter input.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Buck input range includes 24 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c08",
+      "from": "distribution_block",
+      "to": "logic_buck",
+      "label": "GND_COMMON",
+      "interface": "buck input return",
+      "wire_kind": "power",
+      "from_pin": "GND_BUS",
+      "to_pin": "VIN-",
+      "wire": "18 AWG black, GND_COMMON",
+      "description": "Buck input return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Common return.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c09",
+      "from": "logic_buck",
+      "to": "raspberry_pi",
+      "label": "5V_LOGIC",
+      "interface": "regulated 5 V supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT+",
+      "to_pin": "5V",
+      "wire": "18 AWG red, 5V_LOGIC",
+      "description": "Supplies Raspberry Pi 5 V input.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Buck set to 5.1 V.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c10",
+      "from": "logic_buck",
+      "to": "raspberry_pi",
+      "label": "GND_COMMON",
+      "interface": "regulated return",
+      "wire_kind": "power",
+      "from_pin": "VOUT-",
+      "to_pin": "GND",
+      "wire": "18 AWG black, GND_COMMON",
+      "description": "Pi return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Required Pi return.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c11",
+      "from": "logic_buck",
+      "to": "arduino_nano",
+      "label": "5V_LOGIC",
+      "interface": "regulated 5 V supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT+",
+      "to_pin": "5V",
+      "wire": "24 AWG red, 5V_LOGIC",
+      "description": "Supplies Arduino regulated 5 V pin.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Nano Every operates at 5 V.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c12",
+      "from": "logic_buck",
+      "to": "arduino_nano",
+      "label": "GND_COMMON",
+      "interface": "regulated return",
+      "wire_kind": "power",
+      "from_pin": "VOUT-",
+      "to_pin": "GND",
+      "wire": "24 AWG black, GND_COMMON",
+      "description": "Arduino return.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Shared signal reference.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c13",
+      "from": "logic_buck",
+      "to": "uart_shifter",
+      "label": "3V3_LOGIC",
+      "interface": "low-side supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT+ via Pi 3V3 regulator",
+      "to_pin": "VCCA",
+      "wire": "24 AWG red, 3V3_LOGIC",
+      "description": "Pi 3.3 V must supply translator VCCA, not direct 5 V.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "uncertain",
+      "reason": "Connection must originate from Pi 3V3 pin; diagram proxy needs builder correction.",
+      "assumptions": [
+        "Use Raspberry Pi 3V3 pin, not buck output, for VCCA."
+      ],
+      "confidence": 0.55
+    },
+    {
+      "id": "c14",
+      "from": "logic_buck",
+      "to": "uart_shifter",
+      "label": "5V_LOGIC",
+      "interface": "high-side supply",
+      "wire_kind": "power",
+      "from_pin": "VOUT+",
+      "to_pin": "VCCB",
+      "wire": "24 AWG red, 5V_LOGIC",
+      "description": "Supplies translator high-voltage side.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "VCCB is 5 V logic domain.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c15",
+      "from": "logic_buck",
+      "to": "uart_shifter",
+      "label": "GND_COMMON",
+      "interface": "translator return",
+      "wire_kind": "power",
+      "from_pin": "VOUT-",
+      "to_pin": "GND",
+      "wire": "24 AWG black, GND_COMMON",
+      "description": "Translator reference ground.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Required common ground.",
+      "assumptions": [],
+      "confidence": 0.98
+    },
+    {
+      "id": "c16",
+      "from": "raspberry_pi",
+      "to": "rplidar",
+      "label": "USB_LIDAR",
+      "interface": "USB host",
+      "wire_kind": "data",
+      "from_pin": "USB-A",
+      "to_pin": "USB",
+      "wire": "USB-A to micro-USB cable, USB_LIDAR",
+      "description": "Pi powers and receives LiDAR USB data.",
+      "kind": "data",
+      "direction": "bidirectional",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "RPLIDAR A1 uses USB interface.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c17",
+      "from": "raspberry_pi",
+      "to": "uart_shifter",
+      "label": "UART_PI_TX",
+      "interface": "Pi transmit to low side",
+      "wire_kind": "data",
+      "from_pin": "GPIO14 TXD0",
+      "to_pin": "A1",
+      "wire": "24 AWG, UART_PI_TX",
+      "description": "Pi command transmit enters 3.3 V translator side.",
+      "kind": "data",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "3.3 V UART transmit.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c18",
+      "from": "uart_shifter",
+      "to": "arduino_nano",
+      "label": "UART_CMD_5V",
+      "interface": "translated transmit to Arduino receive",
+      "wire_kind": "data",
+      "from_pin": "B1",
+      "to_pin": "RX0",
+      "wire": "24 AWG, UART_CMD_5V",
+      "description": "Translated Pi command reaches Arduino UART RX.",
+      "kind": "data",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "uncertain",
+      "reason": "Validate TXB0104 UART waveform at selected baud rate.",
+      "assumptions": [
+        "Use 115200 baud or lower and short wires."
+      ],
+      "confidence": 0.65
+    },
+    {
+      "id": "c19",
+      "from": "arduino_nano",
+      "to": "uart_shifter",
+      "label": "UART_ARDUINO_TX",
+      "interface": "Arduino transmit to high side",
+      "wire_kind": "data",
+      "from_pin": "TX1",
+      "to_pin": "B2",
+      "wire": "24 AWG, UART_ARDUINO_TX",
+      "description": "Arduino status transmit enters 5 V translator side.",
+      "kind": "data",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "uncertain",
+      "reason": "Validate TXB0104 UART waveform at selected baud rate.",
+      "assumptions": [],
+      "confidence": 0.65
+    },
+    {
+      "id": "c20",
+      "from": "uart_shifter",
+      "to": "raspberry_pi",
+      "label": "UART_STATUS_3V3",
+      "interface": "translated receive to Pi",
+      "wire_kind": "data",
+      "from_pin": "A2",
+      "to_pin": "GPIO15 RXD0",
+      "wire": "24 AWG, UART_STATUS_3V3",
+      "description": "Translated Arduino status reaches Pi UART RX.",
+      "kind": "data",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Pi RX is protected by 3.3 V translation.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c21",
+      "from": "arduino_nano",
+      "to": "motor_driver_board",
+      "label": "PWM_LEFT",
+      "interface": "left PWM control",
+      "wire_kind": "signal",
+      "from_pin": "D5",
+      "to_pin": "PWM1",
+      "wire": "24 AWG, PWM_LEFT",
+      "description": "Arduino sets left motor speed.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "MDDS30 accepts PWM input.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c22",
+      "from": "arduino_nano",
+      "to": "motor_driver_board",
+      "label": "DIR_LEFT",
+      "interface": "left direction control",
+      "wire_kind": "signal",
+      "from_pin": "D4",
+      "to_pin": "DIR1",
+      "wire": "24 AWG, DIR_LEFT",
+      "description": "Arduino sets left motor direction.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "MDDS30 independent PWM/DIR mode.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c23",
+      "from": "arduino_nano",
+      "to": "motor_driver_board",
+      "label": "PWM_RIGHT",
+      "interface": "right PWM control",
+      "wire_kind": "signal",
+      "from_pin": "D6",
+      "to_pin": "PWM2",
+      "wire": "24 AWG, PWM_RIGHT",
+      "description": "Arduino sets right motor speed.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "MDDS30 independent PWM/DIR mode.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c24",
+      "from": "arduino_nano",
+      "to": "motor_driver_board",
+      "label": "DIR_RIGHT",
+      "interface": "right direction control",
+      "wire_kind": "signal",
+      "from_pin": "D7",
+      "to_pin": "DIR2",
+      "wire": "24 AWG, DIR_RIGHT",
+      "description": "Arduino sets right motor direction.",
+      "kind": "control",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "MDDS30 independent PWM/DIR mode.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c25",
+      "from": "motor_driver_board",
+      "to": "left_drive_motor",
+      "label": "MOTOR_LEFT_A",
+      "interface": "left motor conductor A",
+      "wire_kind": "power",
+      "from_pin": "M1A",
+      "to_pin": "M+",
+      "wire": "12 AWG, MOTOR_LEFT_A",
+      "description": "Left reversible motor output A.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Brushed motor paired output.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c26",
+      "from": "motor_driver_board",
+      "to": "left_drive_motor",
+      "label": "MOTOR_LEFT_B",
+      "interface": "left motor conductor B",
+      "wire_kind": "power",
+      "from_pin": "M1B",
+      "to_pin": "M-",
+      "wire": "12 AWG, MOTOR_LEFT_B",
+      "description": "Left reversible motor output B.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Brushed motor paired output.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c27",
+      "from": "motor_driver_board",
+      "to": "right_drive_motor",
+      "label": "MOTOR_RIGHT_A",
+      "interface": "right motor conductor A",
+      "wire_kind": "power",
+      "from_pin": "M2A",
+      "to_pin": "M+",
+      "wire": "12 AWG, MOTOR_RIGHT_A",
+      "description": "Right reversible motor output A.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Brushed motor paired output.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c28",
+      "from": "motor_driver_board",
+      "to": "right_drive_motor",
+      "label": "MOTOR_RIGHT_B",
+      "interface": "right motor conductor B",
+      "wire_kind": "power",
+      "from_pin": "M2B",
+      "to_pin": "M-",
+      "wire": "12 AWG, MOTOR_RIGHT_B",
+      "description": "Right reversible motor output B.",
+      "kind": "resource",
+      "direction": "output",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Brushed motor paired output.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c29",
+      "from": "start_button_input",
+      "to": "arduino_nano",
+      "label": "START_GPIO",
+      "interface": "button contact to input",
+      "wire_kind": "signal",
+      "from_pin": "NO",
+      "to_pin": "D2",
+      "wire": "24 AWG, START_GPIO",
+      "description": "Button pulls Arduino start input low when pressed.",
+      "kind": "human_interaction",
+      "direction": "input",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Use Arduino internal pull-up.",
+      "assumptions": [],
+      "confidence": 0.9
+    },
+    {
+      "id": "c30",
+      "from": "start_button_input",
+      "to": "arduino_nano",
+      "label": "GND_COMMON",
+      "interface": "button common to controller ground",
+      "wire_kind": "signal",
+      "from_pin": "COM",
+      "to_pin": "GND",
+      "wire": "24 AWG black, GND_COMMON",
+      "description": "Dry-contact return for internal-pull-up input.",
+      "kind": "signal",
+      "direction": "input",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "No positive supply is applied to button.",
+      "assumptions": [],
+      "confidence": 0.95
+    },
+    {
+      "id": "c31",
+      "from": "left_drive_motor",
+      "to": "drive_wheel_set",
+      "label": "LEFT_DRIVETRAIN",
+      "interface": "shaft through reduction to left axle",
+      "wire_kind": "mechanical",
+      "from_pin": "SHAFT",
+      "to_pin": "LEFT_AXLE",
+      "wire": "#25 chain reduction",
+      "description": "Left motor rotates left wheel.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "unverified",
+      "reason": "Final sprocket bore and shaft adapter require selection.",
+      "assumptions": [
+        "Approximately 5:1 reduction."
+      ],
+      "confidence": 0.6
+    },
+    {
+      "id": "c32",
+      "from": "right_drive_motor",
+      "to": "drive_wheel_set",
+      "label": "RIGHT_DRIVETRAIN",
+      "interface": "shaft through reduction to right axle",
+      "wire_kind": "mechanical",
+      "from_pin": "SHAFT",
+      "to_pin": "RIGHT_AXLE",
+      "wire": "#25 chain reduction",
+      "description": "Right motor rotates right wheel.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "unverified",
+      "reason": "Final sprocket bore and shaft adapter require selection.",
+      "assumptions": [
+        "Approximately 5:1 reduction."
+      ],
+      "confidence": 0.6
+    },
+    {
+      "id": "c33",
+      "from": "rover_chassis",
+      "to": "left_drive_motor",
+      "label": "LEFT_MOTOR_MOUNT",
+      "interface": "left motor mount",
+      "wire_kind": "mechanical",
+      "from_pin": "MOTOR_MOUNTS",
+      "to_pin": "SHAFT housing",
+      "wire": "bolted mount",
+      "description": "Chassis supports left drivetrain.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "unverified",
+      "reason": "Fabricate mounting plate to motor dimensions.",
+      "assumptions": [],
+      "confidence": 0.65
+    },
+    {
+      "id": "c34",
+      "from": "rover_chassis",
+      "to": "right_drive_motor",
+      "label": "RIGHT_MOTOR_MOUNT",
+      "interface": "right motor mount",
+      "wire_kind": "mechanical",
+      "from_pin": "MOTOR_MOUNTS",
+      "to_pin": "SHAFT housing",
+      "wire": "bolted mount",
+      "description": "Chassis supports right drivetrain.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "unverified",
+      "reason": "Fabricate mounting plate to motor dimensions.",
+      "assumptions": [],
+      "confidence": 0.65
+    },
+    {
+      "id": "c35",
+      "from": "rover_chassis",
+      "to": "raspberry_pi",
+      "label": "PI_MOUNT",
+      "interface": "electronics deck",
+      "wire_kind": "mechanical",
+      "from_pin": "ELECTRONICS_DECK",
+      "to_pin": "board mounting holes",
+      "wire": "M2.5 standoffs",
+      "description": "Mount Pi on insulated deck.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Use listed mounting hardware.",
+      "assumptions": [],
+      "confidence": 0.85
+    },
+    {
+      "id": "c36",
+      "from": "rover_chassis",
+      "to": "rplidar",
+      "label": "LIDAR_MOUNT",
+      "interface": "high front deck",
+      "wire_kind": "mechanical",
+      "from_pin": "ELECTRONICS_DECK",
+      "to_pin": "base mounting holes",
+      "wire": "M3 standoffs",
+      "description": "Mount LiDAR above tray sightline.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "unverified",
+      "reason": "Height depends on tray rails.",
+      "assumptions": [],
+      "confidence": 0.7
+    },
+    {
+      "id": "c37",
+      "from": "rover_chassis",
+      "to": "caster_set",
+      "label": "CASTER_MOUNT",
+      "interface": "rear caster mounts",
+      "wire_kind": "mechanical",
+      "from_pin": "CASTER_MOUNTS",
+      "to_pin": "MOUNT",
+      "wire": "M5 bolts",
+      "description": "Chassis supports rear casters.",
+      "kind": "mechanical",
+      "direction": "structural",
+      "from_interface_id": "",
+      "to_interface_id": "",
+      "compatibility_status": "compatible",
+      "reason": "Use reinforced caster plates.",
+      "assumptions": [],
+      "confidence": 0.85
+    }
+  ],
+  "system_map": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "req_payload",
+        "domain": "requirements",
+        "kind": "payload",
+        "label": "20 lb payload",
+        "summary": "Tray must carry 20 lb (9.1 kg) with retained load.",
+        "specifications": {
+          "payload_lb": 20
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "rover_chassis"
+        ],
+        "related_material_ids": [
+          "chassis"
+        ],
+        "verification_status": "specified",
+        "unresolved_questions": [],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "req_runtime",
+        "domain": "requirements",
+        "kind": "runtime",
+        "label": "Two-hour runtime",
+        "summary": "Target minimum operating runtime is two hours.",
+        "specifications": {
+          "runtime_h": 2
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "battery_pack",
+          "logic_buck",
+          "motor_driver_board"
+        ],
+        "related_material_ids": [
+          "battery",
+          "buck_converter",
+          "motor_driver"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Measure loaded average current."
+        ],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "req_avoidance",
+        "domain": "requirements",
+        "kind": "safety",
+        "label": "Obstacle avoidance",
+        "summary": "Detect obstacles and command slow, stop, or route change.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "rplidar",
+          "raspberry_pi",
+          "arduino_nano"
+        ],
+        "related_material_ids": [
+          "lidar",
+          "computer",
+          "realtime_controller"
+        ],
+        "verification_status": "specification_only",
+        "unresolved_questions": [
+          "Validate stopping distance."
+        ],
+        "source": "user",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "power",
+        "domain": "electrical",
+        "kind": "power_path",
+        "label": "24 V protected power",
+        "summary": "Battery, fuse, E-stop, distribution, and regulated logic rail.",
+        "specifications": {
+          "nominal_voltage": "24 V"
+        },
+        "requirement_ids": [],
+        "related_component_ids": [
+          "battery_pack",
+          "main_fuse_block",
+          "estop_switch",
+          "distribution_block",
+          "logic_buck"
+        ],
+        "related_material_ids": [
+          "battery",
+          "main_fuse",
+          "emergency_stop",
+          "power_distribution",
+          "buck_converter"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Confirm BMS continuous current."
+        ],
+        "source": "derived",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "compute",
+        "domain": "electrical",
+        "kind": "control",
+        "label": "Avoidance and motor control",
+        "summary": "Pi plans from LiDAR; Arduino controls motor driver.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "raspberry_pi",
+          "arduino_nano",
+          "uart_shifter",
+          "motor_driver_board"
+        ],
+        "related_material_ids": [
+          "computer",
+          "realtime_controller",
+          "level_shifter",
+          "motor_driver"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Verify level-shifter UART behavior."
+        ],
+        "source": "derived",
+        "optional": false,
+        "render_in_map": true
+      },
+      {
+        "id": "mobility",
+        "domain": "mechanical",
+        "kind": "drivetrain",
+        "label": "Differential drivetrain",
+        "summary": "Two driven wheels, two rear casters, chain reduction.",
+        "specifications": {},
+        "requirement_ids": [],
+        "related_component_ids": [
+          "left_drive_motor",
+          "right_drive_motor",
+          "drive_wheel_set",
+          "caster_set",
+          "rover_chassis"
+        ],
+        "related_material_ids": [
+          "left_motor",
+          "right_motor",
+          "drive_wheels",
+          "casters",
+          "drive_hardware",
+          "chassis"
+        ],
+        "verification_status": "unverified",
+        "unresolved_questions": [
+          "Validate torque, speed, and stability."
+        ],
+        "source": "derived",
+        "optional": false,
+        "render_in_map": true
+      }
+    ],
+    "relationships": [
+      {
+        "id": "r1",
+        "from": "req_payload",
+        "to": "mobility",
+        "type": "constrains",
+        "label": "Payload constrains chassis",
+        "rationale": "Frame, wheels, and drivetrain must carry payload plus rover mass.",
+        "requirement_ids": [],
+        "confidence": 0.9,
+        "source": "model"
+      },
+      {
+        "id": "r2",
+        "from": "req_runtime",
+        "to": "power",
+        "type": "constrains",
+        "label": "Runtime constrains energy",
+        "rationale": "Battery capacity and average consumption determine runtime.",
+        "requirement_ids": [],
+        "confidence": 0.95,
+        "source": "model"
+      },
+      {
+        "id": "r3",
+        "from": "req_avoidance",
+        "to": "compute",
+        "type": "requires",
+        "label": "Avoidance requires sensing",
+        "rationale": "LiDAR data and control software are required to avoid obstacles.",
+        "requirement_ids": [],
+        "confidence": 0.95,
+        "source": "model"
+      },
+      {
+        "id": "r4",
+        "from": "power",
+        "to": "compute",
+        "type": "powers",
+        "label": "Protected rails power control",
+        "rationale": "Buck converter supplies 5 V logic; motor branch supplies driver.",
+        "requirement_ids": [],
+        "confidence": 0.95,
+        "source": "model"
+      },
+      {
+        "id": "r5",
+        "from": "compute",
+        "to": "mobility",
+        "type": "controls",
+        "label": "Controller commands drivetrain",
+        "rationale": "Arduino PWM and direction signals command MDDS30 motor channels.",
+        "requirement_ids": [],
+        "confidence": 0.95,
+        "source": "model"
+      },
+      {
+        "id": "r6",
+        "from": "power",
+        "to": "mobility",
+        "type": "powers",
+        "label": "24 V powers motor driver",
+        "rationale": "Protected battery branch supplies traction driver.",
+        "requirement_ids": [],
+        "confidence": 0.95,
+        "source": "model"
+      }
+    ]
+  },
+  "workflow_steps": [
+    {
+      "order": 1,
+      "title": "Build and inspect mechanical base",
+      "goal": "Create a stable 20 lb payload platform.",
+      "description": "Assemble rover_chassis, mount both motors, chain hardware, drive wheels, casters, tray, and chain guards. Keep battery low and centered.",
+      "component_ids": [
+        "rover_chassis",
+        "left_drive_motor",
+        "right_drive_motor",
+        "drive_wheel_set",
+        "caster_set"
+      ],
+      "material_ids": [
+        "chassis",
+        "left_motor",
+        "right_motor",
+        "drive_wheels",
+        "casters",
+        "drive_hardware",
+        "mounting"
+      ],
+      "connections_to_make": [
+        "c31",
+        "c32",
+        "c33",
+        "c34",
+        "c37"
+      ],
+      "test": "With battery absent, spin each wheel by hand; confirm no chain binding and no tip with a 20 lb test load."
+    },
+    {
+      "order": 2,
+      "title": "Install protected power harness",
+      "goal": "Create safe 24 V and 5 V distribution.",
+      "description": "Mount battery, main fuse, E-stop, distribution block, and buck. Make c01-c08 with insulated crimp terminals. Verify buck output before connecting electronics.",
+      "component_ids": [
+        "battery_pack",
+        "main_fuse_block",
+        "estop_switch",
+        "distribution_block",
+        "logic_buck"
+      ],
+      "material_ids": [
+        "battery",
+        "main_fuse",
+        "emergency_stop",
+        "power_distribution",
+        "buck_converter",
+        "wire_harness",
+        "smoke_stopper"
+      ],
+      "connections_to_make": [
+        "c01",
+        "c02",
+        "c03",
+        "c04",
+        "c05",
+        "c06",
+        "c07",
+        "c08"
+      ],
+      "test": "Use smoke_stopper for first no-motor test; verify 5.10 V and E-stop removes both 24 V branches."
+    },
+    {
+      "order": 3,
+      "title": "Mount and wire control electronics",
+      "goal": "Connect LiDAR, Pi, Arduino, UART translator, and start button.",
+      "description": "Mount Pi, Arduino, translator, and LiDAR on protected electronics deck. Make c09-c20 and c29-c30; keep signal wires away from motor wires.",
+      "component_ids": [
+        "raspberry_pi",
+        "arduino_nano",
+        "uart_shifter",
+        "rplidar",
+        "start_button_input",
+        "rover_chassis"
+      ],
+      "material_ids": [
+        "computer",
+        "pi_cooler",
+        "realtime_controller",
+        "level_shifter",
+        "lidar",
+        "start_button",
+        "wire_harness",
+        "mounting"
+      ],
+      "connections_to_make": [
+        "c09",
+        "c10",
+        "c11",
+        "c12",
+        "c13",
+        "c14",
+        "c15",
+        "c16",
+        "c17",
+        "c18",
+        "c19",
+        "c20",
+        "c29",
+        "c30",
+        "c35",
+        "c36"
+      ],
+      "test": "Boot Pi, confirm LiDAR scan stream, verify UART status packets, and confirm start button reads only when pressed."
+    },
+    {
+      "order": 4,
+      "title": "Wire motor driver and commission software",
+      "goal": "Prove controlled low-speed differential drive.",
+      "description": "Mount motor driver with airflow. Make c21-c28. Configure MDDS30 independent PWM/DIR mode. Program Arduino timeout-to-stop behavior and Pi LiDAR stop-zone behavior.",
+      "component_ids": [
+        "motor_driver_board",
+        "arduino_nano",
+        "left_drive_motor",
+        "right_drive_motor"
+      ],
+      "material_ids": [
+        "motor_driver",
+        "wire_harness",
+        "mounting"
+      ],
+      "connections_to_make": [
+        "c21",
+        "c22",
+        "c23",
+        "c24",
+        "c25",
+        "c26",
+        "c27",
+        "c28"
+      ],
+      "test": "With wheels raised, command each wheel slowly; reverse polarity in software if direction is incorrect. Confirm UART timeout stops both motors."
+    },
+    {
+      "order": 5,
+      "title": "Perform loaded indoor validation",
+      "goal": "Validate requested capacity, runtime, and avoidance behavior.",
+      "description": "Add a secured 20 lb payload. Run at intended speed on the actual indoor route, log current and battery voltage, and tune stop distance conservatively.",
+      "component_ids": [
+        "battery_pack",
+        "raspberry_pi",
+        "arduino_nano",
+        "rplidar",
+        "motor_driver_board",
+        "rover_chassis"
+      ],
+      "material_ids": [
+        "battery",
+        "charger",
+        "chassis"
+      ],
+      "connections_to_make": [],
+      "test": "Demonstrate two-hour operation with reserve, obstacle stop before contact, E-stop function, and acceptable motor/driver/battery temperatures."
+    }
+  ],
+  "validation_requirements": [
+    {
+      "id": "v1",
+      "requirement": "Battery, fuse, wire, and motor-driver current ratings support traction load.",
+      "status": "needs_datasheet",
+      "reason": "Confirm battery BMS continuous/peak current and MY1020Z stall current; 30 A fuse may require adjustment after measured startup current.",
+      "related_material_ids": [
+        "battery",
+        "main_fuse",
+        "motor_driver",
+        "left_motor",
+        "right_motor",
+        "wire_harness"
+      ],
+      "related_component_ids": [
+        "battery_pack",
+        "main_fuse_block",
+        "motor_driver_board",
+        "left_drive_motor",
+        "right_drive_motor"
+      ]
+    },
+    {
+      "id": "v2",
+      "requirement": "Rover carries 20 lb without instability or drivetrain overload.",
+      "status": "missing",
+      "reason": "Requires physical payload, braking, tipping, and thermal test on actual floor transitions.",
+      "related_material_ids": [
+        "chassis",
+        "drive_wheels",
+        "casters",
+        "drive_hardware"
+      ],
+      "related_component_ids": [
+        "rover_chassis",
+        "drive_wheel_set",
+        "caster_set",
+        "left_drive_motor",
+        "right_drive_motor"
+      ]
+    },
+    {
+      "id": "v3",
+      "requirement": "Runtime is at least two hours.",
+      "status": "missing",
+      "reason": "Energy estimate is plausible but requires logged loaded current and battery reserve measurement.",
+      "related_material_ids": [
+        "battery",
+        "buck_converter",
+        "motor_driver"
+      ],
+      "related_component_ids": [
+        "battery_pack",
+        "logic_buck",
+        "motor_driver_board"
+      ]
+    },
+    {
+      "id": "v4",
+      "requirement": "Obstacle avoidance stops before contact under expected indoor conditions.",
+      "status": "missing",
+      "reason": "LiDAR blind zones, reflective objects, pedestrians, and stopping distance require route-specific testing.",
+      "related_material_ids": [
+        "lidar",
+        "computer",
+        "realtime_controller"
+      ],
+      "related_component_ids": [
+        "rplidar",
+        "raspberry_pi",
+        "arduino_nano"
+      ]
+    }
+  ],
+  "safety_notes": [
+    "Do not operate near stairs, ledges, glass walls, people, pets, or moving machinery until obstacle stopping is validated.",
+    "The emergency stop must cut battery-positive power upstream of both motor driver and logic buck; it is not a software stop.",
+    "Install the main fuse close to battery positive and insulate every battery terminal; LiFePO4 packs can deliver dangerous fault current.",
+    "Guard chains and pinch points before driving. Keep hands clear while power is connected.",
+    "Charge only with the specified LiFePO4 charger on a nonflammable surface; never charge unattended.",
+    "Use a secured payload with a low center of gravity. Reduce speed before turns and thresholds."
+  ],
+  "next_steps": [
+    "Confirm battery BMS current rating and motor stall current before ordering.",
+    "Measure the final rover mass and calculate loaded wheel torque before selecting final sprocket ratio.",
+    "Implement a conservative software speed limit, command timeout, LiDAR stop zone, and manual supervised testing procedure."
+  ]
+}

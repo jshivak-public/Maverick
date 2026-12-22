@@ -1,0 +1,46 @@
+MAVERICK FPV ROLE/GATE FIX - TEST RESULTS
+=========================================
+
+Python syntax compilation
+-------------------------
+PASS
+
+Focused backend regression suite
+--------------------------------
+Command:
+python -m pytest -q \
+  backend/test_interface_semantics.py \
+  backend/test_first_pass_zero_blocker_contract.py \
+  backend/test_universal_first_pass_harness_regression.py \
+  backend/test_fpv_first_pass_harness_regression.py \
+  backend/test_architecture_generation_commit_contract.py \
+  backend/test_generation_canonical_release_handoff.py \
+  backend/test_compact_canonical_release_contract.py \
+  backend/test_release_contract_alias_sync.py \
+  backend/test_streaming_candidate_release_boundary.py
+
+Result:
+47 passed in 9.09s
+
+Frontend suite
+--------------
+Command:
+npm test -- --run
+
+Result:
+491 passed, 0 failed
+
+Coverage added
+--------------
+- Gemfan/propeller-set identity with stale canonical actuator role does not
+  require an electrical driver.
+- A real motor remains an actuator even when its text mentions propellers.
+- Lost-model/recovery buzzer modules with BUZ-/power/ground are recognized as
+  active self-contained modules.
+- Raw two-terminal piezo buzzers still require a driver.
+
+Limitations
+-----------
+A live Azure-backed architecture generation was not run because credentials are
+not available in this environment. A broader Flask-dependent suite could not be
+collected here because Flask is not installed in the execution environment.
